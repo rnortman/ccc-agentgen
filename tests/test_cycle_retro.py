@@ -63,7 +63,8 @@ class World:
             parent: str | None = None, cmd: str = "run", session: str | None = None,
             resume: str | None = None, out: str | None = None, cost: float | None = 1.0,
             model: str = "claude-opus-5-5[1M]", native=..., prompt: str = "Mode: draft.",
-            transcript: str | None = None, result: str | None = None) -> None:
+            transcript: str | None = None, result: str | None = None,
+            cache_ttl: str | None = None) -> None:
         self.traces.setdefault(trace, [])
         recs = self.traces[trace]
         recs.append({"t": "start", "ts": start, "inv": inv, "parent": parent, "pid": 1, "cmd": cmd,
@@ -73,6 +74,8 @@ class World:
                      "effort": "high", "profile": "acct", "auth": "token", "sandbox": None,
                      "agent": agent, "cwd": "/w", "session": session or f"s-{inv}",
                      "selection_notes": ["n"]})
+        if cache_ttl is not None:
+            recs[-1]["cache_ttl"] = cache_ttl
         if transcript:
             recs.append({"t": "turn", "ts": start, "inv": inv, "session": session,
                          "transcript": transcript})
@@ -221,12 +224,14 @@ def test_finished_running_and_dead_members(tmp_path, monkeypatch):
 def test_runs_projection_fields(tmp_path):
     w = World(tmp_path)
     d = simple_cycle(w, "c1", "t1", "o1")
+    w.run("t1", "o1-x", agent="explorer", parent="o1", start=ts(10, 2), end=ts(10, 3),
+          cache_ttl="5m")
     assert w.main("--no-agent") == 0
     runs = runs_of(d)
-    assert set(runs) == {"o1", "o1-d", "o1-r"}
+    assert set(runs) == {"o1", "o1-d", "o1-r", "o1-x"}
     o = runs["o1-d"]
     for k in ("inv", "parent", "cmd", "agent", "prompt", "prompt_file", "session", "fork", "ts",
-              "harness", "model", "effort", "cwd", "end_ts", "duration_ms", "exit", "signal",
+              "harness", "model", "effort", "cache_ttl", "cwd", "end_ts", "duration_ms", "exit", "signal",
               "error", "result", "native", "turns", "transcript", "trace", "agents_config", "step",
               "cost_usd", "cost_by_family", "cost_source"):
         assert k in o, k
@@ -237,6 +242,9 @@ def test_runs_projection_fields(tmp_path):
     assert o["agents_config"] == "/c/configs/review-chain/default.toml"
     assert runs["o1"]["root_source"] == "output-paths"
     assert "root_source" not in o
+    # A spawn record from a ccc without the setting projects `null`.
+    assert o["cache_ttl"] is None
+    assert runs["o1-x"]["cache_ttl"] == "5m"
 
 
 def test_account_usage_and_run_context_are_left_out(tmp_path):

@@ -56,6 +56,8 @@ def test_passing_fixture_is_clean():
         ({"model": "  ", "codex_model": None}, "names no model"),
         ({"model": 5}, "must be a string"),
         ({"effort": 3}, "must be a string"),
+        ({"cache_ttl": "10m"}, "not a prompt-cache TTL"),
+        ({"cache_ttl": 5}, "must be a string"),
     ],
 )
 def test_frontmatter_rules(overrides, expected):
@@ -162,6 +164,17 @@ def test_spawn_reference_token_shape():
 
 def test_blank_effort_is_absent_not_invalid():
     assert check_role(role(effort="  "), ["explorer"]).ok
+
+
+@pytest.mark.parametrize("ttl", ["5m", "1h", "  "])
+def test_cache_ttl_values_and_blank_pass(ttl):
+    result = check_role(role(cache_ttl=ttl), ["explorer"])
+    assert result.ok, result.errors
+
+
+def test_bad_cache_ttl_names_the_accepted_values():
+    result = check_role(role(cache_ttl="10m"), ["explorer"])
+    assert "explorer.md: `cache_ttl: 10m` is not a prompt-cache TTL (5m, 1h)" in result.errors
 
 
 @pytest.mark.parametrize(

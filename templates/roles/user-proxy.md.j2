@@ -1,6 +1,7 @@
 ---
 description: Stands at a stop a subagent raised for the user while the user is away. Answers it in the user's place when any next step is both plausibly productive and undoable; passes it up only when none is. Writes one document; no code.
 toolsets: [write, run]
+cache_ttl: 5m
 codex_sandbox: workspace-write
 ---
 {% from "partials/reply.md.j2" import reply %}

@@ -168,6 +168,49 @@ def test_role_template_frontmatter_and_variant_tiers_merge(root):
     }
 
 
+@pytest.mark.parametrize(
+    "policy, kept",
+    [(None, True), (["claude"], True), (["claude", "codex"], True), (["codex"], False)],
+)
+def test_cache_ttl_is_a_claude_key_pruned_where_claude_is_excluded(policy, kept):
+    tier = {"model": "m", "codex_model": "c", "cache_ttl": "5m"}
+    if policy is not None:
+        tier["harness"] = policy
+    merged = merge_frontmatter("explorer", {"description": "d"}, tier, {})
+    assert ("cache_ttl" in merged) is kept
+    if kept:
+        assert merged["cache_ttl"] == "5m"
+
+
+def test_cache_ttl_is_ordered_after_effort():
+    merged = merge_frontmatter(
+        "explorer",
+        {"description": "d", "cache_ttl": "5m", "tools": ["Read"]},
+        {"model": "m", "effort": "low", "codex_model": "c"},
+        {},
+    )
+    assert list(merged) == ["name", "description", "model", "effort", "cache_ttl", "tools", "codex_model"]
+
+
+@pytest.mark.parametrize(
+    "defaults, role, expected",
+    [
+        ("", "", "5m"),
+        ('cache_ttl = "1h"\n', "", "1h"),
+        ('cache_ttl = "1h"\n', 'cache_ttl = "5m"\n', "5m"),
+        ("", 'cache_ttl = "1h"\n', "1h"),
+    ],
+)
+def test_cache_ttl_merges_template_then_defaults_then_role(root, defaults, role, expected):
+    root.role("explorer", "description: explores\ncache_ttl: 5m", "body\n")
+    path = root.variant(
+        "demo",
+        f'name = "demo"\n[defaults]\nmodel = "m"\n{defaults}[roles.explorer]\n{role}',
+    )
+    front = load_role_spec(root.templates, "explorer", load_variant(path)).frontmatter
+    assert front["cache_ttl"] == expected
+
+
 def test_role_template_with_non_ccc_key_is_rejected(root):
     root.role("explorer", "description: d\nstage: review", "body\n")
     variant = load_variant(root.variant("demo", VARIANT))

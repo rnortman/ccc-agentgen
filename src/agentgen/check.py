@@ -12,10 +12,19 @@ from .render import RenderedRole
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CODEX_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
 CODEX_SANDBOXES = ("read-only", "workspace-write")
+CACHE_TTLS = ("5m", "1h")
 
 # ccc reads a blank value as an absent one, and every one of these must be a
 # string.
-STRING_KEYS = ("description", "model", "effort", "codex_model", "codex_effort", "codex_sandbox")
+STRING_KEYS = (
+    "description",
+    "model",
+    "effort",
+    "cache_ttl",
+    "codex_model",
+    "codex_effort",
+    "codex_sandbox",
+)
 
 # ccc refuses an argv string over 100 KiB: Claude gets the body JSON-escaped
 # in `--agents`, beside the description and tools; Codex gets it TOML-escaped
@@ -126,7 +135,7 @@ def check_role(role: RenderedRole, role_ids: Iterable[str]) -> CheckResult:
                 else:
                     result.errors.append(f"{where}: allows {harness} but names no {model_key}")
 
-    # Rule 2 — effort vocabularies and sandbox.
+    # Rule 2 — effort vocabularies, cache TTL and sandbox.
     if "model" in value and "effort" in value and value["effort"] not in CLAUDE_EFFORTS:
         result.errors.append(
             f"{where}: `effort: {value['effort']}` is not a Claude effort "
@@ -140,6 +149,11 @@ def check_role(role: RenderedRole, role_ids: Iterable[str]) -> CheckResult:
         result.errors.append(
             f"{where}: `codex_effort: {value['codex_effort']}` is not a Codex effort "
             f"({', '.join(CODEX_EFFORTS)})"
+        )
+    if "cache_ttl" in value and value["cache_ttl"] not in CACHE_TTLS:
+        result.errors.append(
+            f"{where}: `cache_ttl: {value['cache_ttl']}` is not a prompt-cache TTL "
+            f"({', '.join(CACHE_TTLS)})"
         )
     if "codex_sandbox" in value and value["codex_sandbox"] not in CODEX_SANDBOXES:
         result.errors.append(

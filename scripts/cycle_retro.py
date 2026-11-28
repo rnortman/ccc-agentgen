@@ -370,6 +370,7 @@ def project(inv: Inv, audit: Audit, root_source: str | None) -> dict:
         "harness": sp.get("harness"),
         "model": sp.get("model"),
         "effort": sp.get("effort"),
+        "cache_ttl": sp.get("cache_ttl"),
         "cwd": sp.get("cwd"),
         "end_ts": en.get("ts"),
         "duration_ms": en.get("duration_ms"),

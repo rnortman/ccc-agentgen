@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **21 roles now request Claude Code's 5-minute prompt cache.** `implementer`,
+  `explorer`, `designer`, `project-forester`, `forester`,
+  `forester-commentator`, `tracer-reviewer`, `judge`, `design-reviewer`,
+  `plan-reviewer`, `citizen-reviewer`, `workflow-scanner`,
+  `comment-rewriter`, `test-reviewer`, `prepass-reviewer`, `cycle-digester`,
+  `changelog-author`, `contrarian`, `user-proxy`, `worker-high` and
+  `pr-assembler` carry the new `cache_ttl: 5m` frontmatter key, so their
+  one-shot Claude runs write cache entries at 1.25x input instead of the
+  one-hour TTL's 2x. **Install a ccc newer than 0.6.2 before `agentgen
+  deploy`** (from ccc's repository until a release has it): an older ccc
+  refuses these definitions with an unknown-field error on `cache_ttl`. To
+  keep a role, or everything, on the hour, set `cache_ttl = "1h"` under
+  `[agents.<type>]` or `[agents."*"]` in your preference file, or export
+  `CCC_CACHE_TTL_<AGENT>=1h` or `CCC_CACHE_TTL_ALL=1h`. The saving is at
+  API list prices; whether subscription quota weights the two TTLs
+  differently is not known. See **Prompt-cache TTL** in the README.
+- **The cycle retrospective's `runs.jsonl` records each run's `cache_ttl`**,
+  from ccc's `spawn` audit record; `null` for a run from an older ccc.
 - **New script: `scripts/cycle_retro.py`.** `run` finds each finished
   review-chain cycle under the ADR trees you name, copies its ccc audit
   records into `<cycle>/retro/runs.jsonl`, prices every run, writes a cost

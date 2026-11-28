@@ -32,17 +32,17 @@ VARIANT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 HARNESSES = ("claude", "codex")
 # The keys each harness reads; a harness the policy excludes loses them.
 HARNESS_KEYS = {
-    "claude": ("model", "effort", "tools", "toolsets"),
+    "claude": ("model", "effort", "cache_ttl", "tools", "toolsets"),
     "codex": ("codex_model", "codex_effort", "codex_sandbox"),
 }
 
 # ccc accepts exactly these frontmatter keys.
-# TODO(cache-ttl-per-agent)
 CCC_KEYS = (
     "name",
     "description",
     "model",
     "effort",
+    "cache_ttl",
     "tools",
     "harness",
     "codex_model",

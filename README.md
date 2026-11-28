@@ -48,7 +48,10 @@ specific version if you want stability.
 - **`ccc`** on `PATH`: `cargo install --locked ccc-harness`, or `cargo install
   --locked --git https://github.com/rnortman/ccc`. See ccc's
   [Install](https://github.com/rnortman/ccc#install) section for what that
-  needs.
+  needs. The definitions use the `cache_ttl` frontmatter key
+  ([Prompt-cache TTL](#prompt-cache-ttl)), which needs a ccc newer than
+  0.6.2: a ccc without it refuses every definition that carries the key.
+  Until a ccc release has it, install ccc from its repository.
 - **`claude` and/or `codex`** CLIs on `PATH`, logged in (`CCC_CLAUDE_BIN` /
   `CCC_CODEX_BIN` override the lookup; ccc's
   [Install](https://github.com/rnortman/ccc#install)). Every role in every
@@ -115,8 +118,8 @@ have their own quick start in [TODO triage and burndown](#todo-triage-and-burndo
    ```
 
    An empty file is valid too. A preference file holds `default_harness` and
-   `[agents.<type>]` tables (`harness`, `model`, `effort`, `codex_model`,
-   `codex_effort`, and `"*"` as a wildcard type; ccc's
+   `[agents.<type>]` tables (`harness`, `model`, `effort`, `cache_ttl`,
+   `codex_model`, `codex_effort`, and `"*"` as a wildcard type; ccc's
    [Configuration](https://github.com/rnortman/ccc#configuration) section)
    and nothing else. `deploy` refuses `agents_dir` (it writes that line
    itself), any site key (`[claude]`, `[codex]`, `[mqtt]`, `[process]`,
@@ -1056,6 +1059,46 @@ orchestrator and everything under it. What `project-orchestrator`,
 `burndown-orchestrator`, `triage-orchestrator` and `lead` spend between
 cycles is in no retrospective.
 
+## Prompt-cache TTL
+
+On a Claude subscription, Claude Code caches a `claude -p` conversation for
+an hour. A one-hour cache write costs 2x the input price; a five-minute one
+costs 1.25x. The hour pays only where a session waits 5 to 60 minutes
+between requests, and a replay of November's session logs found that most
+one-shot roles almost never do. These 21 roles therefore carry
+`cache_ttl: 5m` in their templates, which ccc turns into
+`CLAUDE_CODE_PROMPT_CACHE_TTL=5m` for their one-shot runs under Claude:
+`implementer`, `explorer`, `designer`, `project-forester`, `forester`,
+`forester-commentator`, `tracer-reviewer`, `judge`, `design-reviewer`,
+`plan-reviewer`, `citizen-reviewer`, `workflow-scanner`,
+`comment-rewriter`, `test-reviewer`, `prepass-reviewer`, `cycle-digester`,
+`changelog-author`, `contrarian`, `user-proxy`, `worker-high`,
+`pr-assembler`. Every other role runs on Claude Code's default: the four
+the replay found better on the hour (`orchestrator`,
+`project-orchestrator`, `lead`, `experimenter`, which wait on background
+runs, long commands or a human), and the roles it has no data on. An
+interactive `ccc launch` takes its TTL from `--cache-ttl` alone, whatever
+the definition says.
+
+To override, later wins:
+
+- `[roles.<id>] cache_ttl` (or `[defaults]`) in a variant;
+- `[agents.<type>] cache_ttl = "1h"` (or `[agents."*"]`) in a preference
+  file;
+- `CCC_CACHE_TTL_<AGENT>` or `CCC_CACHE_TTL_ALL` in the environment;
+- `--cache-ttl 5m|1h` on one `ccc run`, `ccc resume` or `ccc launch`.
+
+ccc's [Configuration](https://github.com/rnortman/ccc#configuration)
+section has the full ladder.
+
+Every figure behind the choice is an API list price. Whether subscription
+quota weights one-hour cache writes above five-minute ones is not known; if
+it does not, the `5m` defaults save nothing and cost nothing. To measure it,
+run the same workload once with `CCC_CACHE_TTL_ALL=1h` and once without, and
+compare how far the usage meter moves. To re-decide a role from later logs,
+run `scripts/cache_ttl_model.py --by agent,model`: a role with almost no
+gaps of 5 to 60 minutes between requests is better on `5m`.
+
 ## Development
 
 For working on the templates, variants and the tool itself.
@@ -1085,7 +1128,8 @@ body-only `<role>.claude.md` or `<role>.codex.md` overlay.
 ### Layout
 
 - `templates/roles/<role>.md.j2` — literal YAML frontmatter (keys intrinsic
-  to the role: `description`, `toolsets`, `codex_sandbox`) then a Jinja body.
+  to the role: `description`, `toolsets`, `cache_ttl`, `codex_sandbox`) then
+  a Jinja body.
 - `templates/partials/*.md.j2` — shared fragments and macros the bodies include.
 - `templates/toolsets.toml` — the Claude Code tool-set catalogue
   ([Tool sets](#tool-sets)).
@@ -1101,7 +1145,8 @@ the first is allowed and preferred and later entries are allowed fallbacks.
 Whole values replace earlier tiers. A blank value means the policy is absent
 at that tier. After precedence is resolved, keys for every harness excluded by
 the winning policy are removed automatically, including `model`, `effort`,
-`tools`, `toolsets`, `codex_model`, `codex_effort`, and `codex_sandbox`. A more-specific
+`cache_ttl`, `tools`, `toolsets`, `codex_model`, `codex_effort`, and
+`codex_sandbox`. A more-specific
 tier must override `harness` itself if it wants to allow that harness.
 Template bodies receive `harness` for the current render and `harnesses` for
 the effective ordered policy. Overlays are written
@@ -1194,7 +1239,8 @@ such rule.
 Rendered definitions are validated against ccc's contract before writing: the
 accepted frontmatter key set, `name` equal to the file stem, a non-empty
 description, a model for every allowed harness, the per-harness effort
-vocabularies, the sandbox values, and body size (ccc's
+vocabularies, the prompt-cache TTL values (`5m`, `1h`), the sandbox values,
+and body size (ccc's
 [Agent definitions](https://github.com/rnortman/ccc#agent-definitions)).
 Body size and spawn-reference checks apply to every emitted body, including
 overlays; an overlay may not begin with a frontmatter fence. One rule is
@@ -1208,11 +1254,17 @@ uv run pytest
 ```
 
 `tests/test_golden.py` builds every shipped variant and asserts against the
-emitted files. When `ccc` is on `PATH` it also checks routing refusal and the
-selected `prompt=` file, as well as, for the Codex route, the resolved model,
-effort, and sandbox, and that `ccc which` reports `agents config:` on stderr.
-Without `ccc` that test is skipped. Set `AGENTGEN_REQUIRE_CCC=1` wherever
-`ccc` is expected, and the skip becomes a failure instead. The
+emitted files. With a `ccc` it also checks routing refusal and the selected
+`prompt=` file, as well as, for the Codex route, the resolved model, effort,
+and sandbox, for the Claude route the resolved `cache_ttl`, and that `ccc
+which` reports `agents config:` on stderr. The `ccc` is the binary
+`AGENTGEN_CCC` names when it is set (a path that is no executable file fails
+the test), and otherwise the one on `PATH`; to test against a ccc checkout
+without installing it, `cargo build` there and point `AGENTGEN_CCC` at
+`target/debug/ccc`. Without a `ccc`, or with one that predates `cache_ttl`
+(0.6.2 and older), that test is skipped, saying which. Set
+`AGENTGEN_REQUIRE_CCC=1` wherever a current `ccc` is expected, and either
+skip becomes a failure instead. The
 `todo-triage` contract test runs the real `allthechanges --json todo query`
 and is skipped when `allthechanges` is not on `PATH`;
 `AGENTGEN_REQUIRE_ALLTHECHANGES=1` makes that a failure. No version is
@@ -1238,9 +1290,10 @@ pytest` and `brenn-scrub init --check`). Both need
 install --locked brenn-scrub`) and the `gitleaks` release it pins;
 `setup-hooks` says what is missing. CI runs the tests without `ccc`, so the
 ccc-backed assertions are skipped there and listed in the run's summary.
-Locally they run wherever `ccc` is on `PATH`, the pre-commit hook included,
-and skip where it is not; `AGENTGEN_REQUIRE_CCC=1` ([Tests](#tests)) turns
-that skip into a failure.
+Locally they run wherever a `ccc` that knows `cache_ttl` is on `PATH` or
+named by `AGENTGEN_CCC`, the pre-commit hook included, and skip where there
+is none; `AGENTGEN_REQUIRE_CCC=1` ([Tests](#tests)) turns that skip into a
+failure.
 ccc's own [Development](https://github.com/rnortman/ccc#development)
 section has the same layout.
 

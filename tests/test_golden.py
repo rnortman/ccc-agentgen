@@ -200,6 +200,38 @@ PROJECT_ADDED = {PROJECT_STEM: PROJECT_ROLES, PROJECT_AUTO_STEM: PROJECT_ROLES |
 # skip into a failure.
 REQUIRE_CCC = os.environ.get("AGENTGEN_REQUIRE_CCC") == "1"
 
+# The ccc binary the integration test runs: the file `AGENTGEN_CCC` names, or
+# else the `ccc` on PATH (`None` when there is neither).
+AGENTGEN_CCC = os.environ.get("AGENTGEN_CCC", "").strip()
+CCC_BINARY = AGENTGEN_CCC or shutil.which("ccc")
+
+# The roles whose session-log replay came out cheaper on the 5-minute
+# prompt-cache TTL; each template carries `cache_ttl: 5m`, and no other does.
+# TODO(cache-ttl-roles-without-data)
+FIVE_MINUTE_TTL_ROLES = frozenset({
+    "implementer",
+    "explorer",
+    "designer",
+    "project-forester",
+    "forester",
+    "forester-commentator",
+    "tracer-reviewer",
+    "judge",
+    "design-reviewer",
+    "plan-reviewer",
+    "citizen-reviewer",
+    "workflow-scanner",
+    "comment-rewriter",
+    "test-reviewer",
+    "prepass-reviewer",
+    "cycle-digester",
+    "changelog-author",
+    "contrarian",
+    "user-proxy",
+    "worker-high",
+    "pr-assembler",
+})
+
 # The prose a dropped role's stage owns, beyond its id: artifact names and phase
 # words survive `{% if "<id>" in roles %}` pruning unless they are guarded too.
 STAGE_VOCABULARY = {
@@ -1889,13 +1921,26 @@ def test_planner_variant_implementer_runs_on_both_harnesses(builds):
         assert "Bash" in implementer["tools"], stem
 
 
+def test_five_minute_ttl_roles_are_role_templates():
+    assert FIVE_MINUTE_TTL_ROLES <= set(role_template_ids(TEMPLATES))
+
+
+def test_cache_ttl_is_five_minutes_on_exactly_the_listed_roles(built: Build):
+    for role in built.roles:
+        if role.id in FIVE_MINUTE_TTL_ROLES and "claude" in role.harnesses:
+            assert role.frontmatter.get("cache_ttl") == "5m", role.id
+        else:
+            assert "cache_ttl" not in role.frontmatter, role.id
+
+
 def _ccc_which(
     role_id: str, env: dict[str, str], harness: str | None = None
 ) -> subprocess.CompletedProcess:
-    command = ["ccc", "which", role_id]
+    assert CCC_BINARY is not None
+    command = [CCC_BINARY, "which", role_id]
     if harness is not None:
         command.extend(["--harness", harness])
-    return subprocess.run(
+    result = subprocess.run(
         command,
         env=env,
         capture_output=True,
@@ -1903,6 +1948,9 @@ def _ccc_which(
         stdin=subprocess.DEVNULL,
         timeout=30,
     )
+    _assert_current_ccc(result, role_id)
+    _assert_ccc_knows_cache_ttl(result, role_id)
+    return result
 
 
 def _assert_current_ccc(result: subprocess.CompletedProcess, role_id: str) -> None:
@@ -1910,40 +1958,79 @@ def _assert_current_ccc(result: subprocess.CompletedProcess, role_id: str) -> No
     # loads any definition; an older ccc ignores CCC_AGENTS_CONFIG entirely.
     if not any(line.startswith("agents config: ") for line in result.stderr.splitlines()):
         pytest.fail(
-            f"{role_id}: installed ccc does not print `agents config:` on stderr; "
-            f"reinstall ccc from its repository\nccc which stderr:\n{result.stderr}"
+            f"{role_id}: ccc at {CCC_BINARY} does not print `agents config:` on stderr; "
+            f"install a current ccc from its repository, or name one in AGENTGEN_CCC\n"
+            f"ccc which stderr:\n{result.stderr}"
         )
 
 
+CCC_PREDATES_CACHE_TTL = (
+    "ccc predates `cache_ttl`: install a ccc newer than 0.6.2, or name one in AGENTGEN_CCC"
+)
+
+
+def _assert_ccc_knows_cache_ttl(result: subprocess.CompletedProcess, role_id: str) -> None:
+    # An older ccc refuses a definition carrying the key, and prints no
+    # `cache_ttl=` field for one without it.
+    refused = result.returncode == 2 and "unknown field `cache_ttl`" in result.stderr
+    lines = result.stdout.splitlines()
+    unreported = result.returncode == 0 and not (
+        lines and any(pair.startswith("cache_ttl=") for pair in lines[0].split())
+    )
+    if not (refused or unreported):
+        return
+    if REQUIRE_CCC:
+        pytest.fail(
+            f"{role_id}: {CCC_PREDATES_CACHE_TTL}\n"
+            f"ccc which stdout:\n{result.stdout}\nccc which stderr:\n{result.stderr}"
+        )
+    pytest.skip(CCC_PREDATES_CACHE_TTL)
+
+
+def _which_fields(result: subprocess.CompletedProcess) -> dict[str, str]:
+    return dict(pair.split("=", 1) for pair in result.stdout.splitlines()[0].split())
+
+
 @pytest.mark.skipif(
-    shutil.which("ccc") is None and not REQUIRE_CCC,
-    reason="ccc is not on PATH (set AGENTGEN_REQUIRE_CCC=1 to require it)",
+    CCC_BINARY is None and not REQUIRE_CCC,
+    reason="ccc is not on PATH and AGENTGEN_CCC is unset (set AGENTGEN_REQUIRE_CCC=1 to require it)",
 )
 def test_ccc_resolves_every_emitted_type(built: Build, tmp_path_factory):
     """`which` spawns no agent, so an agents config with only `agents_dir` suffices.
 
     A type pinned to one harness must be refused by the other, and the selected
-    prompt must follow the base/overlay policy.
+    prompt must follow the base/overlay policy, and the Claude route must
+    resolve the role's `cache_ttl` while the Codex route has none.
     """
-    assert shutil.which("ccc"), "AGENTGEN_REQUIRE_CCC=1 but ccc is not on PATH"
-    config = tmp_path_factory.mktemp("ccc-config") / "agents.toml"
+    if AGENTGEN_CCC:
+        assert os.path.isfile(AGENTGEN_CCC) and os.access(AGENTGEN_CCC, os.X_OK), (
+            f"AGENTGEN_CCC names no executable file: {AGENTGEN_CCC}"
+        )
+    else:
+        assert CCC_BINARY, "AGENTGEN_REQUIRE_CCC=1 but ccc is not on PATH and AGENTGEN_CCC is unset"
+    config_dir = tmp_path_factory.mktemp("ccc-config")
+    config = config_dir / "agents.toml"
     quoted = str(built.out).replace("\\", "\\\\").replace('"', '\\"')
     config.write_text(f'agents_dir = "{quoted}"\n', encoding="utf-8")
+    # An empty site config: no `[claude] profiles`, so a Claude resolution
+    # uses the ambient login and reads no usage.
+    site_config = config_dir / "config.toml"
+    site_config.write_text("", encoding="utf-8")
     # `CCC_*` overrides outrank the agent definition at resolve time, so an
     # exported one in the developer's shell would mask or invent a failure here.
     env = {k: v for k, v in os.environ.items() if not k.startswith("CCC_")}
     env["CCC_AGENTS_CONFIG"] = str(config)
+    env["CCC_CONFIG"] = str(site_config)
 
     for role in built.roles:
         done = _ccc_which(role.id, env, "codex")
-        _assert_current_ccc(done, role.id)
         if "codex" not in role.harnesses:
             assert done.returncode == 2, role.id
             assert "rejects harness codex" in done.stderr, role.id
             assert "allowed harnesses: claude" in done.stderr, role.id
         else:
             assert done.returncode == 0, f"{role.id}: {done.stderr.strip()}"
-            fields = dict(pair.split("=", 1) for pair in done.stdout.splitlines()[0].split())
+            fields = _which_fields(done)
             assert fields["agent"] == role.id
             assert fields["harness"] == "codex"
             assert fields["model"] == role.frontmatter["codex_model"], role.id
@@ -1951,17 +2038,23 @@ def test_ccc_resolves_every_emitted_type(built: Build, tmp_path_factory):
             assert fields["sandbox"] == role.frontmatter["codex_sandbox"], role.id
             prompt = f"{role.id}.codex.md" if "codex" in role.overlays else f"{role.id}.md"
             assert fields["prompt"] == prompt, role.id
+            assert fields["cache_ttl"] == "-", role.id
 
         if role.harnesses == ["codex"]:
             done = _ccc_which(role.id, env)
-            _assert_current_ccc(done, role.id)
             assert done.returncode == 0, f"{role.id}: {done.stderr.strip()}"
-            fields = dict(pair.split("=", 1) for pair in done.stdout.splitlines()[0].split())
+            fields = _which_fields(done)
             assert fields["harness"] == "codex", role.id
+            assert fields["cache_ttl"] == "-", role.id
 
-        if "claude" not in role.harnesses:
-            done = _ccc_which(role.id, env, "claude")
-            _assert_current_ccc(done, role.id)
+        done = _ccc_which(role.id, env, "claude")
+        if "claude" in role.harnesses:
+            assert done.returncode == 0, f"{role.id}: {done.stderr.strip()}"
+            fields = _which_fields(done)
+            assert fields["agent"] == role.id
+            assert fields["harness"] == "claude", role.id
+            assert fields["cache_ttl"] == role.frontmatter.get("cache_ttl", "-"), role.id
+        else:
             assert done.returncode == 2, role.id
             assert "rejects harness claude" in done.stderr, role.id
             assert "allowed harnesses: codex" in done.stderr, role.id
