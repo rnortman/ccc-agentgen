@@ -9,7 +9,8 @@
 
 {% if chain %}
 All workflow artifacts live in one directory as an audit trail. **Never write
-to an existing path.** Only exceptions: append-only logs, and draft documents
+to an existing path.** Only exceptions: append-only logs (`audit-link.txt`
+among them), and draft documents
 edited in place until their gate — a spec document until frozen{% if eli5_at_gate %}, and
 its rendering with it{% endif %}{% if split %}, a
 dispositions document until the judge reads it{% endif %}.
@@ -76,7 +77,8 @@ names.
   gate, or a post-freeze change for delta mode) and
   `notes-triage-user-k<K>.md` (a post-freeze answer to a stop);
   `commit-failure-<K>.md` (a rejected commit's command and output,
-  verbatim){% if eli5 %}; `design-eli5-<K>.md` (a rendering of the whole
+  verbatim); `audit-link.txt` (append-only, one line per orchestrator turn:
+  time, ccc trace id, the orchestrator's invocation id){% if eli5 %}; `design-eli5-<K>.md` (a rendering of the whole
   effective spec, made on the user's request; never part of the frozen
   set){% endif %}.
 - Post-freeze spec revisions: `design-delta-<N>.md`{% if eli5_at_gate %},

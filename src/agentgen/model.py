@@ -37,6 +37,7 @@ HARNESS_KEYS = {
 }
 
 # ccc accepts exactly these frontmatter keys.
+# TODO(cache-ttl-per-agent)
 CCC_KEYS = (
     "name",
     "description",

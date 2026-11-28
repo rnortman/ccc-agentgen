@@ -57,6 +57,10 @@ TRIAGE_STEM = "todo-triage"
 BURNDOWN_STEM = "todo-burndown"
 BURNDOWN_AUTO_STEM = "todo-burndown-auto"
 FREEFORM_STEM = "freeform"
+CYCLE_RETRO_STEM = "cycle-retro"
+# Variants launched by a script, not by a driver or a lead: the script parses
+# the replies, so no role of the variant routes them.
+SCRIPT_LAUNCHED_STEMS = {CYCLE_RETRO_STEM}
 
 VARIANT_STEMS = sorted(p.stem for p in VARIANTS.glob("*.toml"))
 REVIEW_CHAIN_STEMS = [stem for stem in VARIANT_STEMS if stem.startswith("review-chain")]
@@ -275,6 +279,7 @@ RESULTS = {
     "triage-forester": {"ruled", "selected", "nothing"},
     "project-forester": {"build", "spike", "done"},
     "cycle-digester": {"written"},
+    "cycle-retrospective": {"written"},
     "plan-reviewer": {"findings", "no-findings"},
     # One token in every variant: a stop's own reply words come from the prompt.
     "user-proxy": {"answered"},
@@ -374,6 +379,7 @@ def test_shipped_variants_are_committed():
             PROJECT_STEM,
             PROJECT_AUTO_STEM,
             FREEFORM_STEM,
+            CYCLE_RETRO_STEM,
         ]
     )
 
@@ -1414,7 +1420,9 @@ def test_result_vocabulary_is_closed(built: Build):
             assert found == RESULTS[key], filename
             emitted[role.id] |= found
     drivers = [role.id for role in built.roles if role.id in DRIVERS]
-    assert drivers or LEADS & set(built.by_id), f"{built.stem} has neither a driver nor a lead"
+    assert drivers or LEADS & set(built.by_id) or built.stem in SCRIPT_LAUNCHED_STEMS, (
+        f"{built.stem} has neither a driver nor a lead"
+    )
     for driver in drivers:
         routed = set().union(*(tokens for rid, tokens in emitted.items() if rid != driver))
         for filename, body in built.bodies(driver):
@@ -2743,7 +2751,7 @@ def test_branch_prefix_is_taken_by_every_non_followup_chain(builds):
                         "`<prefix>/<request slug>` in every repository, created at setup or when the repository"
                         " joins the scope, when a branch prefix is recorded"
                     ) in flat, where
-                    assert "compare against.\n4. **Cycle branch**" in body, where
+                    assert "compare against.\n   Then run **Audit link**.\n4. **Cycle branch**" in body, where
                 for phrase in PLAIN_SETUP_STOPS:
                     assert (phrase in flat) == (not stack), f"{where}: {phrase}"
                 assert "Another repository of the scope keeps the branch recorded at step 2." not in flat, where
@@ -5368,3 +5376,95 @@ def test_freeform_code_reviewer_answers_whoever_launched_it(builds):
         for word in ("judge", "responder", "orchestrator"):
             assert word not in lowered, f"{name}: {word}"
         assert "whoever launched you" in " ".join(body.split()), name
+
+
+AUDIT_LINK_COMMAND = (
+    "printf '%s %s %s\\n' \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" \"${CCC_TRACE_ID:--}\""
+    " \"${CCC_PARENT_INVOCATION_ID:--}\" >> \"<working dir>/audit-link.txt\""
+)
+
+
+def test_every_orchestrator_writes_the_audit_link(builds):
+    """Every review-chain orchestrator appends its ccc ids to `audit-link.txt`
+    at setup and at the start of every later turn; the file is the fourth
+    write exception and an append-only log in the naming rules.
+    """
+    seen = 0
+    for build in builds.values():
+        for name, body in build.bodies("orchestrator") if "orchestrator" in build.by_id else ():
+            seen += 1
+            where = f"{build.stem}/{name}"
+            assert body.count(AUDIT_LINK_COMMAND) == 1, where
+            assert body.count("### Audit link") == 1, where
+            procedure = _section(body, "### Audit link")
+            assert "At **Setup** step 3, and as the first command of every later turn" in procedure, where
+            assert "A failure is ignored" in procedure, where
+            assert "never in a payload" in procedure, where
+            setup = _section(body, "### Setup")
+            assert "Then run **Audit link**." in setup, where
+            flat = " ".join(body.split())
+            assert "**Four write exceptions, all pure transcription:**" in flat, where
+            assert "appended unchanged to `audit-link.txt`" in flat, where
+            assert "append-only logs (`audit-link.txt` among them)" in flat, where
+            assert "`audit-link.txt` (append-only, one line per orchestrator turn" in flat, where
+    assert seen
+    for build in builds.values():
+        for role in build.roles:
+            if role.id != "orchestrator":
+                for name, body in build.bodies(role.id):
+                    assert "audit-link.txt" not in body, f"{build.stem}/{name}"
+
+
+RETRO_CAUSES = (
+    "pedantic-finding",
+    "rigid-responder",
+    "gate-churn",
+    "underspecified-design",
+    "wrong-design",
+    "late-discovery",
+    "duplicate-work",
+    "environment",
+    "request-defect",
+)
+RETRO_EPISODE_FIELDS = (
+    "id",
+    "title",
+    "runs",
+    "trigger",
+    "trigger_ref",
+    "value",
+    "avoidable",
+    "avoidable_runs",
+    "cause",
+    "role",
+    "template_ref",
+    "model_fit",
+    "cheaper_model",
+    "evidence",
+    "confidence",
+    "note",
+)
+
+
+def test_cycle_retro_variant_is_one_opus_role(builds):
+    build = builds[CYCLE_RETRO_STEM]
+    assert build.variant.role_ids == ["cycle-retrospective"]
+    role = build.by_id["cycle-retrospective"]
+    assert role.frontmatter["model"] == "claude-opus-5-5[1M]"
+    assert role.frontmatter["effort"] == "high"
+    assert spawn_references(role.body) == set()
+
+
+def test_cycle_retrospective_carries_the_causes_and_the_episode_fields(builds):
+    for name, body in builds[CYCLE_RETRO_STEM].bodies("cycle-retrospective"):
+        causes = body[body.index("## Causes") : body.index("## The narrative")]
+        assert re.findall(r"^- `([a-z-]+)`:", causes, re.MULTILINE) == list(RETRO_CAUSES), name
+        assert "`other: <a few words>`" in " ".join(causes.split()), name
+        table = body[body.index("## The episode records") : body.index("## Reply")]
+        fields = re.findall(r"^\| `([a-z_]+)` \|", table, re.MULTILINE)
+        assert fields == list(RETRO_EPISODE_FIELDS), name
+        flat = " ".join(body.split())
+        assert "Write no dollar figure of your own in this file" in flat, name
+        assert "What you copy is copied unchanged, dollar figures included" in flat, name
+        assert "at least 2% of the cycle's total or at least $1" in flat, name
+        assert "the largest Fable cost first" in flat, name

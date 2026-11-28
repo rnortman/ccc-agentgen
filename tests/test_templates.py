@@ -260,6 +260,7 @@ PROVENANCE_READERS = {
     "triage-forester",
     "project-forester",
     "cycle-digester",
+    "cycle-retrospective",
     "experimenter",
     "sketcher",
     "contrarian",

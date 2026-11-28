@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- **New script: `scripts/cycle_retro.py`.** `run` finds each finished
+  review-chain cycle under the ADR trees you name, copies its ccc audit
+  records into `<cycle>/retro/runs.jsonl`, prices every run, writes a cost
+  timeline, launches the `cycle-retrospective` agent on it, checks and
+  completes the agent's episode records, and writes `retro/meta.json` last.
+  It backfills cycles from before `audit-link.txt` by where their agents
+  wrote, and `--stale` re-judges cycles after the rubric changes. `rollup`
+  totals run cost and avoidable cost across cycles by agent, step, model,
+  variant, month, and the episode's cause, blamed role, trigger and value.
+  The script commits nothing. See **Cycle cost retrospective** in the
+  README.
+- **New variant: `cycle-retro`.** One role, `cycle-retrospective`, on Opus:
+  given a finished review-chain cycle's cost timeline and its artifacts, it
+  judges what each significant spend was for, whether it was needed and
+  whether it needed its model, and names the role and the section of its
+  definition behind any avoidable spend. It writes a narrative and one
+  structured record per episode. The avoidable-spend causes it chooses from
+  live in `templates/partials/retro-causes.md.j2`, the part of the rubric
+  meant to be edited. Re-run `agentgen deploy` to get it.
+- **The orchestrator records its ccc invocation in the working dir.** Every
+  review-chain orchestrator appends one line to `audit-link.txt` at setup
+  and at the start of every later turn: the time, ccc's trace id and the
+  orchestrator's own invocation id. It ties the cycle to its records in
+  ccc's audit log for the cycle cost retrospective. With a separate
+  artifact repository the file is committed with the other artifacts, so
+  every stop now makes an artifact commit; in the same-repository layout it
+  stays untracked. Re-run `agentgen deploy` to get it.
 - **New script: `scripts/agent_usage.py`.** Shows the tokens each agent type
   used and what they would cost at API list prices, split by model. By
   default it reads Claude Code's session logs under `~/.claude/projects`,

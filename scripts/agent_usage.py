@@ -301,7 +301,13 @@ def fmt_tokens(n: int) -> str:
 
 # ---- ccc audit log ---------------------------------------------------------
 
-def _variant(agents_config: str | None) -> str:
+def default_audit_dir() -> Path:
+    """ccc's audit directory: `$XDG_STATE_HOME/ccc/audit`, else `~/.local/state/ccc/audit`."""
+    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(state) / "ccc" / "audit"
+
+
+def variant(agents_config: str | None) -> str:
     """configs/<variant>/<name>.toml -> "<variant>/<name>"; else the file name."""
     if not agents_config:
         return "(none)"
@@ -326,7 +332,7 @@ def scan_ccc(audit_dir: Path, by: list[str], since, until, project_filter):
                 d = json.loads(raw)
             except ValueError:
                 continue
-            variants[d.get("trace", "")] = _variant(d.get("agents_config"))
+            variants[d.get("trace", "")] = variant(d.get("agents_config"))
     grouped: dict[tuple[str, ...], Tally] = defaultdict(Tally)
     unpriced: dict[str, int] = defaultdict(int)
     for f in audit_dir.glob("*.jsonl"):
@@ -453,7 +459,7 @@ def main() -> int:
     ap.add_argument("--root", action="append", type=Path,
                     help="projects dir to scan (repeatable; default ~/.claude/projects)")
     ap.add_argument("--audit-dir", type=Path,
-                    default=Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "ccc" / "audit",
+                    default=default_audit_dir(),
                     help="ccc audit dir (default ~/.local/state/ccc/audit)")
     ap.add_argument("--since", type=parse_date, help="only usage at or after this ISO date/time (UTC unless offset given)")
     ap.add_argument("--until", type=parse_date, help="only usage before this ISO date/time")

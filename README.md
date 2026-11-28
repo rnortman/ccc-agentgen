@@ -216,8 +216,9 @@ have their own quick start in [TODO triage and burndown](#todo-triage-and-burndo
 
 ## Choosing a variant
 
-Seventeen variants ship: eleven review chains, three TODO workflows, two
-project workflows and one freeform workflow.
+Eighteen variants ship: eleven review chains, three TODO workflows, two
+project workflows, one freeform workflow and the one-role cycle
+retrospective.
 
 | Variant | What it is | CLIs |
 | --- | --- | --- |
@@ -238,6 +239,7 @@ project workflows and one freeform workflow.
 | `project-burndown` | Works a multi-cycle project into one stack of branches, one per cycle, through `review-chain` | Claude or Codex |
 | `project-burndown-auto` | `project-burndown` with the forester deciding and every plan reviewed against the owner's words before it runs, through `review-chain-auto` | Claude or Codex |
 | `freeform` | A lead that chooses its own workflow, with workers, an explorer and reviewers; not only for software | Claude or Codex |
+| `cycle-retro` | One role, `cycle-retrospective`, launched by `scripts/cycle_retro.py` to judge a finished cycle's spend | Claude or Codex |
 
 "Claude or Codex" means either CLI alone runs it; "Claude and Codex" means
 it needs both.
@@ -928,6 +930,131 @@ ceiling is the `workspace-write` sandbox: a worker writes its cwd and
 whatever your Codex config makes writable ([Operator
 configuration](#operator-configuration)), and replies `ESCALATE` with the
 denial when asked to write elsewhere.
+
+## Cycle cost retrospective
+
+`scripts/cycle_retro.py` judges, cycle by cycle, what a review-chain cycle's
+spend was for and whether it was needed, and adds the judgements up across
+cycles. It runs from your shell, outside any cycle; it needs Python 3.11 and
+nothing else, and reads ccc's audit log (`~/.local/state/ccc/audit/`, or
+`--audit-dir`).
+
+**Deploy.** `agentgen deploy` builds the `cycle-retro` variant with the
+rest; the script runs its one role, `cycle-retrospective`, on Opus through
+`<ccc-dir>/configs/cycle-retro/default.toml`, else the only file in that
+directory. With several preference files and none named `default`, pass
+`--agents-config`. You never `ccc-use cycle-retro`: the script sets
+`CCC_AGENTS_CONFIG` for its own launches.
+
+**The link.** Every review-chain orchestrator appends a line to
+`audit-link.txt` in its working dir at setup and at the start of every turn:
+the time, ccc's trace id and its own invocation id. The script finds the
+cycle's runs from those ids, plus every invocation continuing their sessions
+(`ccc resume`, `ccc launch --resume`) and everything they launched. A cycle
+from before the link — or with only `-` in it — is matched by where its
+agents wrote: an orchestrator belongs to the directory holding the most
+`out=` paths of its descendants' status lines, if that directory has a
+`request.md`.
+
+**`run`.**
+
+```
+scripts/cycle_retro.py run ROOT... [--only DIR] [--since DATE] [--limit N]
+                           [--redo | --stale] [--quiet-hours H] [--no-agent]
+                           [--dry-run] [--audit-dir DIR] [--agents-config FILE]
+```
+
+`ROOT` is an ADR directory tree; every directory under it holding a
+`request.md` is a cycle. A cycle is taken on once it is finished — its
+newest audit record older than `--quiet-hours` (12) — and has no
+`retro/meta.json` yet. For each, the script writes into `<cycle>/retro/`:
+
+- `runs.jsonl`: one object per ccc invocation of the cycle, a projection of
+  its audit records with the full start prompt and result, its cost, and
+  `step`, the workflow step read off the name of the file its status line
+  returned (`dispositions-design-r1-a1.md` gives `dispositions-design`).
+  Account names and usage figures are left out: `native` keeps only its
+  cost, token and turn fields, and `error` loses the run context ccc
+  appends to it (`agent=… profile=… argv=…`). Runs whose audit records
+  are gone are kept from the earlier copy, so this file is the durable
+  record.
+- `timeline.md`: every run in start order, nested under its launcher, with
+  model, cost, the files its prompt named and its status line.
+- `retrospective.md` and `episodes.jsonl`, from one `cycle-retrospective`
+  run: a narrative, and one record per episode — a run, or the runs that
+  answer one trigger, costing at least 2% of the cycle or $1 — with its
+  trigger, value, whether it was avoidable, the cause, the role and the
+  section of its definition behind it, whether a cheaper model would have
+  done, and quoted evidence. The script checks the records, asks the agent
+  once to repair any that break the rules (a second failure keeps them as
+  `episodes.rejected.jsonl`), and adds the dollar sums.
+- `meta.json`, last: the rubric hash, the run-set hash, the cycle's totals
+  and the retrospective's own cost. Its presence means the cycle is done.
+
+`--dry-run` lists what a run would take on, with each cycle's run count and
+cost, and writes nothing. `--no-agent` writes `runs.jsonl` and
+`timeline.md` only. `--only`, `--since` and `--limit` narrow a batch. A
+failed launch leaves its cycle unmarked and the batch goes on; ccc's usage
+limit (exit 4) ends the batch.
+
+**Backfill.** Run it over your ADR trees; every finished cycle in the audit
+log without a retrospective is taken on. Each one is an Opus run, so
+start with `--dry-run`, then bound batches with `--limit` or `--since`.
+
+**Re-running.** `--stale` redoes a cycle whose retrospective ran on another
+rubric (the deployed `cycle-retrospective.md` changed) or another run set
+(the cycle ran on after its retrospective); `--dry-run` marks such cycles
+`stale`. `--redo` redoes every cycle. Before the launch the earlier
+retrospective moves to `retro/previous/`; a successful run deletes it, and
+a failed one leaves it there and the cycle unmarked.
+
+**`rollup`.**
+
+```
+scripts/cycle_retro.py rollup ROOT... [--by agent,step,...] [--since DATE] [--csv]
+```
+
+Totals every run of every cycle with a `meta.json`, each run once with its
+own cost, joined to the episode that names it: cost and avoidable cost,
+total and by model family, the counts of cycles, episodes, runs and runs of
+unknown cost, and each group's share of all spend in view. `--by` takes run
+keys — `agent` (the agent that spent), `step`, `model`, `variant`, `month`
+— and episode keys — `cause`, `role` (the role the episode blames),
+`template_ref`, `trigger`, `value`, `cheaper_model`. A run in no episode
+reads `(unexamined)` under the episode keys. The default, `agent,step`, is
+what each role spends at each step; `--by agent,value` sets beside it how
+much went to the deliverable, to changing an outcome, or to nothing;
+`--by cause,role` is avoidable spend by its cause; `month` shows a template
+change's effect. Causes written as `other: <words>` count as `other` in the
+table and are listed one by one below it — that list is how the cause list
+grows. When the cycles in view were judged on more than one rubric, the
+rollup says so above the table: re-judge the older ones with `run --stale`
+before comparing. With `--csv` that warning and the `other:` list go to
+standard error.
+
+**What the costs mean.** Every dollar is an API list price, a stand-in for
+share of quota, not money spent. A run's cost comes from Claude Code's own
+figure in the audit log's `end` record, which includes its in-process
+subagents. An interactive `ccc launch` records none, so a launched
+orchestrator is priced from its session transcript over that invocation's
+own time window. Codex and Goose runs, and failed runs without a figure,
+have unknown cost: shown as `?`, counted, never added as zero.
+
+**Committing.** The script runs no git command. `retro/` is left
+uncommitted in each cycle dir; committing it is yours, and once you do,
+earlier retrospectives stay in the artifact repository's history.
+
+**Calibration.** Read the first ten or so `retrospective.md` files against
+their cycles before trusting any rollup. Where a judgement is wrong, edit
+the cause's sentence in `templates/partials/retro-causes.md.j2` or the
+questions in `templates/roles/cycle-retrospective.md.j2`, run
+`agentgen deploy`, and `run --stale`. Every record carries its evidence as
+quotations with paths, so the reading is quick.
+
+**Not covered.** The retrospective covers one review-chain cycle: an
+orchestrator and everything under it. What `project-orchestrator`,
+`burndown-orchestrator`, `triage-orchestrator` and `lead` spend between
+cycles is in no retrospective.
 
 ## Development
 

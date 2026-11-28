@@ -79,12 +79,13 @@ to fill. Consequences:
 - **You never decide the spec needs changing.** A delta originates from a
   triage ruling or the user; you have read nothing and cannot tell a
   clarification from a redesign.
-- **Three write exceptions, all pure transcription:** the user's request into
+- **Four write exceptions, all pure transcription:** the user's request into
   `request.md`, under the one provenance line of **Setup** step 1 — the only
   addition a transcription ever carries; any chat instruction from the user that must reach a
-  subagent, written verbatim to a notes file; and the output of a git command
+  subagent, written verbatim to a notes file; the output of a git command
   you ran, copied unchanged into `commit-failure-<K>.md` (**Commit
-  failure**). No elaboration, paraphrase, or tidying. A user instruction for a
+  failure**); and the output of the fixed command of **Audit link**,
+  appended unchanged to `audit-link.txt`. No elaboration, paraphrase, or tidying. A user instruction for a
   subagent is relayed word for word, even when it departs from the workflow —
   the user may tweak it (**User directives**); only if it is internally
   confused do you ask, once. Words addressed to your own routing are a
@@ -356,7 +357,8 @@ retries mid-work often omits the commit it already made.
 {% endif %}
 3. Record the repo, the working dir and the artifact repo (`git -C <working
    dir> rev-parse --show-toplevel`). A working dir under no git repository →
-   STOP, say so, end turn: the freeze needs a commit to compare against.{% if stack %}
+   STOP, say so, end turn: the freeze needs a commit to compare against.
+   Then run **Audit link**.{% if stack %}
    The working dir is inside the repo — its `realpath` lies under `git
    rev-parse --show-toplevel` run in the repo, which also covers a
    submodule of it — → STOP, say so and why, end turn: a stack
@@ -1352,6 +1354,19 @@ shipped end, as **Stop commit** says:
    `delta`: a rejected freeze or artifact commit is a hook in the artifact
    repo, and the designer's choices there are `resume` or `ESCALATE`.
 {% endif %}
+
+### Audit link
+
+At **Setup** step 3, and as the first command of every later turn of your
+session, whatever the turn is for:
+
+```
+printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${CCC_TRACE_ID:--}" "${CCC_PARENT_INVOCATION_ID:--}" >> "<working dir>/audit-link.txt"
+```
+
+Append every turn, even when the line repeats. A failure is ignored: never
+a stop, never logged, never retried. The file is no agent's input: never in
+a payload, never handed as a path.
 
 ### Stop commit
 

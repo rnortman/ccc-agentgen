@@ -1,0 +1,13 @@
+name = "cycle-retro"
+
+# One role, launched by `scripts/cycle_retro.py` over a finished review-chain
+# cycle: it judges what each significant spend was for and whether it was
+# needed. It runs on Opus by design: the retrospective is not to spend Fable.
+[defaults]
+model = "claude-opus-5-5[1M]"
+effort = "high"
+codex_model = "gpt-6-sol"
+codex_effort = "medium"
+codex_sandbox = "workspace-write"
+
+[roles.cycle-retrospective]

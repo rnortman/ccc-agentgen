@@ -1,5 +1,80 @@
 # TODO
 
+## `cache-ttl-per-agent`
+
+ccc cannot choose Claude Code's prompt-cache TTL per agent, so every Claude
+agent on a subscription runs on the 1h default, whose cache writes cost 2x
+input against 1.25x for 5m. The user asked: "I would also like to add the
+ccc the ability to set the env var to request 5m ttl, and have that settable
+per agent as a default and per invocation as an override. The agents
+identified in that analysis as benefitting from 5m ttl should be set to use
+that as the default instead of 1h." "That analysis" is a replay of November
+2026's session logs with `scripts/cache_ttl_model.py`: roles that almost
+never wait 5 to 60 minutes between requests pay the 1h write premium for
+nothing. Whether subscription quota weights 1h writes above 5m writes, as
+API prices do, was unknown when this was written; if it does not, the
+change saves nothing and costs nothing.
+
+Order of work, two cycles. First ccc: bring the `ccc` checkout up to its
+remote (it sat at v0.6.0 while v0.6.2 was installed), build the setting on
+that base, and install that ccc. Only then ccc-agentgen: the key and the
+defaults. ccc rejects unknown frontmatter keys (`deny_unknown_fields`), so
+definitions carrying the key fail every `ccc run` under an older ccc, and
+ccc-agentgen's golden test runs `ccc which` with whatever `ccc` is on
+`PATH`, in the pre-commit hook too. For the same reason the ccc-agentgen
+changelog must say: install the new ccc before `agentgen deploy`.
+
+Decisions already reached in design and accepted in review, for ccc:
+
+- A Claude-only setting `cache_ttl` with two values, `5m` and `1h`. Set, ccc
+  puts `CLAUDE_CODE_PROMPT_CACHE_TTL=<value>` in the `claude` child's
+  environment (the only control found to work under `claude -p --agent`;
+  the agent-frontmatter field `experimental.cacheTtl` had no effect).
+- Unset, ccc removes that variable from the child. A child's environment is
+  inherited by the `ccc` commands the agent runs, so passing it through
+  would give every agent the TTL of whoever launched it. This changes
+  behaviour for anyone exporting the variable; the changelog says so.
+- First hit wins: `--cache-ttl` on `ccc run`, `ccc resume` and `ccc launch`;
+  `CCC_CACHE_TTL_<AGENT>`, then `CCC_CACHE_TTL_ALL`; `[agents.<type>]`, then
+  `[agents."*"]`, in the agents config; the definition's frontmatter;
+  unset. A roleless `ccc launch` has the flag only.
+- A resume does not re-resolve: the session record gains the value and the
+  resume reads it; a flag on a resume applies to that invocation only.
+- The value is carried as a string and validated at resolve time, for the
+  Claude harness only, as `effort` is. A bad value fails `ccc run`, `ccc
+  launch` and `ccc which` for that agent; a definition routed to Codex or
+  Goose is never parsed for it, and a flag given there is ignored with one
+  stderr line.
+- `ccc which` gains `cache_ttl=<5m|1h|->` at the end of its text line and a
+  JSON key. The audit `spawn` record gains `cache_ttl`, the `start` record
+  `cache_ttl_arg`, and the trace index recognises the `CCC_CACHE_TTL_`
+  overrides. The `[ccc] session=…` trailer does not change.
+
+For ccc-agentgen: `cache_ttl` joins `CCC_KEYS` and `HARNESS_KEYS["claude"]`
+in `src/agentgen/model.py`, and `STRING_KEYS` in `src/agentgen/check.py`
+with the vocabulary `5m` or `1h`. `cache_ttl: 5m` goes in the role
+template's frontmatter, not in the variants: it follows from what the role
+does. The 21 templates the analysis found better on 5m: `implementer`,
+`explorer`, `designer`, `project-forester`, `forester`,
+`forester-commentator`, `tracer-reviewer`, `judge`, `design-reviewer`,
+`plan-reviewer`, `citizen-reviewer`, `workflow-scanner`, `comment-rewriter`,
+`test-reviewer`, `prepass-reviewer`, `cycle-digester`, `changelog-author`,
+`contrarian`, `user-proxy`, `worker-high`, `pr-assembler`.
+`cycle-retrospective`, written after the analysis, is a one-shot reader
+like `cycle-digester` and takes `5m` too; `scripts/cycle_retro.py` then
+adds `cache_ttl` to what it copies from the `spawn` record.
+
+Left on the default, with no `cache_ttl`: `orchestrator`,
+`project-orchestrator`, `lead` and `experimenter`, which the analysis found
+better on 1h (they wait on background `ccc run`s, long shell commands or a
+human). Deliberately not built: a setting for in-process Task subagents
+(`CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, not asked for and not tested);
+and `5m` on roles the analysis has no data on (`burndown-orchestrator`,
+`triage-orchestrator`, `triage-forester`, `triage-clerk`, `sketcher`,
+`site-remover`, `planner`, `coder`, `coder-supervisor`, `code-reviewer`,
+`eli5-explainer`, `pr-liaison`, `publisher`, `worker`), which the script
+re-run later decides.
+
 ## `correctness-plan-out-check-recomputes-today-on-cold-resume`
 
 In `project-orchestrator.md.j2` Loop step 2b, a `build`/`spike` reply's
@@ -204,6 +279,19 @@ report line, the plan's **Rulings** and the respond-mode paragraph. The room
 to cut is mostly elsewhere, in the older paragraphs of the forester template,
 each of which records a rule an earlier incident added — so the pass has to
 weigh those rules, and say which still earn their words, not just trim prose.
+
+## `retro-spend-outside-cycles`
+
+The cycle cost retrospective covers one review-chain cycle: an
+`orchestrator` invocation and everything under it. What the drivers above
+a cycle spend is in no retrospective: the project forester and its plan
+reviewers, the cycle digester and the publisher under `project-orchestrator`;
+the triage roles under `triage-orchestrator`; everything under `lead`. In
+November's logs the project forester alone is the fourth-largest role by
+cost. Covering it needs a unit to attach the spend to (the project dir, the
+burndown ADR dir), a link written by those drivers as the orchestrator
+writes `audit-link.txt`, and a rubric for work that is not a review chain.
+Code site: the root rule in `scripts/cycle_retro.py`.
 
 ## `stack-sweep-commit-is-not-a-fixup`
 
