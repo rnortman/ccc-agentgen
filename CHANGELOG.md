@@ -18,6 +18,13 @@
   `CCC_CACHE_TTL_<AGENT>=1h` or `CCC_CACHE_TTL_ALL=1h`. The saving is at
   API list prices; whether subscription quota weights the two TTLs
   differently is not known. See **Prompt-cache TTL** in the README.
+- **Every role but `lead` and `experimenter` now names its prompt-cache
+  TTL.** `orchestrator`, `project-orchestrator`, `burndown-orchestrator`,
+  `triage-orchestrator` and `coder-supervisor` carry `cache_ttl: 1h`;
+  `triage-forester`, `triage-clerk`, `sketcher`, `site-remover`, `planner`,
+  `coder`, `code-reviewer`, `eli5-explainer`, `pr-liaison`, `publisher`,
+  `worker` and `cycle-retrospective`, which ran on Claude Code's default,
+  now carry `cache_ttl: 5m`.
 - **The cycle retrospective's `runs.jsonl` records each run's `cache_ttl`**,
   from ccc's `spawn` audit record; `null` for a run from an older ccc.
 - **New script: `scripts/cycle_retro.py`.** `run` finds each finished

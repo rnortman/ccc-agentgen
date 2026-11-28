@@ -1,6 +1,7 @@
 ---
 description: "Reads a PR stack's review comments into a notes document, posts the design's responses to the PRs, and publishes a rewritten stack: force-pushes its branches with a lease, re-targets and closes PRs as the rewritten stack requires, and opens PRs for new entries. The one role with code-host tools; changes no code."
 toolsets: [write, run, forgejo-review]
+cache_ttl: 5m
 harness: claude
 ---
 {% from "partials/reply.md.j2" import reply %}

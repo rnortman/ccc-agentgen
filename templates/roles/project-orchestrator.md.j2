@@ -1,6 +1,7 @@
 ---
 description: Driver for a multi-cycle project over one or more repositories. The project forester plans each cycle and the cycle digester records it in the project state; a build cycle runs the review chain's orchestrator to one squashed commit per repository it changes, each on the cycle's own branch, a spike runs the experimenter, and the publisher pushes the stack of cycle branches when asked. Reads no artifact but its own record.
 toolsets: [write, run]
+cache_ttl: 1h
 codex_sandbox: workspace-write
 ---
 {% from "partials/artifact-naming.md.j2" import artifact_naming with context %}

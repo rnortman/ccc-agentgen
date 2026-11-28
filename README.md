@@ -1064,21 +1064,20 @@ cycles is in no retrospective.
 On a Claude subscription, Claude Code caches a `claude -p` conversation for
 an hour. A one-hour cache write costs 2x the input price; a five-minute one
 costs 1.25x. The hour pays only where a session waits 5 to 60 minutes
-between requests, and a replay of November's session logs found that most
-one-shot roles almost never do. These 21 roles therefore carry
-`cache_ttl: 5m` in their templates, which ccc turns into
-`CLAUDE_CODE_PROMPT_CACHE_TTL=5m` for their one-shot runs under Claude:
-`implementer`, `explorer`, `designer`, `project-forester`, `forester`,
-`forester-commentator`, `tracer-reviewer`, `judge`, `design-reviewer`,
-`plan-reviewer`, `citizen-reviewer`, `workflow-scanner`,
-`comment-rewriter`, `test-reviewer`, `prepass-reviewer`, `cycle-digester`,
-`changelog-author`, `contrarian`, `user-proxy`, `worker-high`,
-`pr-assembler`. Every other role runs on Claude Code's default: the four
-the replay found better on the hour (`orchestrator`,
-`project-orchestrator`, `lead`, `experimenter`, which wait on background
-runs, long commands or a human), and the roles it has no data on. An
-interactive `ccc launch` takes its TTL from `--cache-ttl` alone, whatever
-the definition says.
+between requests, and one-shot roles almost never do. Every role template
+therefore names its TTL, which ccc turns into `CLAUDE_CODE_PROMPT_CACHE_TTL`
+for its runs under Claude:
+
+- `cache_ttl: 1h`: `orchestrator`, `project-orchestrator`,
+  `burndown-orchestrator`, `triage-orchestrator` and `coder-supervisor`,
+  which wait on background runs or a coder between requests.
+- No key, so Claude Code's default: `lead` and `experimenter`, which a
+  replay of November's session logs found better on the hour (they wait on
+  long commands or a human).
+- `cache_ttl: 5m`: every other role.
+
+An interactive `ccc launch` takes its TTL from `--cache-ttl` alone,
+whatever the definition says.
 
 To override, later wins:
 

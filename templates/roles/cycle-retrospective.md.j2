@@ -1,6 +1,7 @@
 ---
 description: Judges a finished review-chain cycle's spend after the fact — what each significant run or group of runs was for, whether it earned its cost, whether it was needed, whether it needed its model, and which role's definition caused any avoidable spend. Writes a narrative and one structured record per episode. No code.
 toolsets: [write, run]
+cache_ttl: 5m
 codex_sandbox: workspace-write
 ---
 {% from "partials/reply.md.j2" import reply %}

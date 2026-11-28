@@ -1,23 +1,8 @@
 # TODO
 
-## `cache-ttl-roles-without-data`
+## `cache-ttl-subagents-and-quota`
 
-Fifteen role templates carry no `cache_ttl` because no session-log data
-says which prompt-cache TTL suits them: `burndown-orchestrator`,
-`triage-orchestrator`, `triage-forester`, `triage-clerk`, `sketcher`,
-`site-remover`, `planner`, `coder`, `coder-supervisor`, `code-reviewer`,
-`eli5-explainer`, `pr-liaison`, `publisher`, `worker` and
-`cycle-retrospective`. They run on Claude Code's default, 1h on a
-subscription within its limits. Deciding one needs a replay of session logs
-that include it (`scripts/cache_ttl_model.py --by agent,model`): a role
-with almost no gaps of 5 to 60 minutes between requests takes `cache_ttl:
-5m` in its template. The same replay re-checks the 21 roles that take `5m`
-(four of them, `contrarian`, `user-proxy`, `worker-high` and
-`pr-assembler`, were decided on 16 to 41 requests each) and the four left
-on the default on evidence (`orchestrator`, `project-orchestrator`, `lead`,
-`experimenter`).
-
-Two further things are undecided. In-process Task subagents follow
+Two prompt-cache TTL questions are open. In-process Task subagents follow
 `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, which ccc does not set; the
 November replay found `task:general-purpose` better on 1h, and its default
 is 5m. And whether subscription quota weights 1h cache writes above 5m

@@ -205,32 +205,17 @@ REQUIRE_CCC = os.environ.get("AGENTGEN_REQUIRE_CCC") == "1"
 AGENTGEN_CCC = os.environ.get("AGENTGEN_CCC", "").strip()
 CCC_BINARY = AGENTGEN_CCC or shutil.which("ccc")
 
-# The roles whose session-log replay came out cheaper on the 5-minute
-# prompt-cache TTL; each template carries `cache_ttl: 5m`, and no other does.
-# TODO(cache-ttl-roles-without-data)
-FIVE_MINUTE_TTL_ROLES = frozenset({
-    "implementer",
-    "explorer",
-    "designer",
-    "project-forester",
-    "forester",
-    "forester-commentator",
-    "tracer-reviewer",
-    "judge",
-    "design-reviewer",
-    "plan-reviewer",
-    "citizen-reviewer",
-    "workflow-scanner",
-    "comment-rewriter",
-    "test-reviewer",
-    "prepass-reviewer",
-    "cycle-digester",
-    "changelog-author",
-    "contrarian",
-    "user-proxy",
-    "worker-high",
-    "pr-assembler",
+# The roles that wait 5 to 60 minutes between requests (on background runs,
+# a coder, or long commands) carry `cache_ttl: 1h`; `lead` and `experimenter`
+# run on Claude Code's default; every other role carries `cache_ttl: 5m`.
+ONE_HOUR_TTL_ROLES = frozenset({
+    "orchestrator",
+    "project-orchestrator",
+    "burndown-orchestrator",
+    "triage-orchestrator",
+    "coder-supervisor",
 })
+DEFAULT_TTL_ROLES = frozenset({"lead", "experimenter"})
 
 # The prose a dropped role's stage owns, beyond its id: artifact names and phase
 # words survive `{% if "<id>" in roles %}` pruning unless they are guarded too.
@@ -1921,16 +1906,18 @@ def test_planner_variant_implementer_runs_on_both_harnesses(builds):
         assert "Bash" in implementer["tools"], stem
 
 
-def test_five_minute_ttl_roles_are_role_templates():
-    assert FIVE_MINUTE_TTL_ROLES <= set(role_template_ids(TEMPLATES))
+def test_ttl_role_lists_are_role_templates():
+    assert ONE_HOUR_TTL_ROLES | DEFAULT_TTL_ROLES <= set(role_template_ids(TEMPLATES))
 
 
-def test_cache_ttl_is_five_minutes_on_exactly_the_listed_roles(built: Build):
+def test_cache_ttl_per_role(built: Build):
     for role in built.roles:
-        if role.id in FIVE_MINUTE_TTL_ROLES and "claude" in role.harnesses:
-            assert role.frontmatter.get("cache_ttl") == "5m", role.id
-        else:
+        if "claude" not in role.harnesses or role.id in DEFAULT_TTL_ROLES:
             assert "cache_ttl" not in role.frontmatter, role.id
+        elif role.id in ONE_HOUR_TTL_ROLES:
+            assert role.frontmatter.get("cache_ttl") == "1h", role.id
+        else:
+            assert role.frontmatter.get("cache_ttl") == "5m", role.id
 
 
 def _ccc_which(

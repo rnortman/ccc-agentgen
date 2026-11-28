@@ -1,6 +1,7 @@
 ---
 description: Reviews a code change on its own — correctness, error handling, security, tests, quality and reuse — and writes findings for whoever launched it to weigh.
 toolsets: [write, run]
+cache_ttl: 5m
 codex_sandbox: workspace-write
 ---
 {% from "partials/findings.md.j2" import findings, findings_reply %}
