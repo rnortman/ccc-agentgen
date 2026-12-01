@@ -17,11 +17,20 @@ Cost is what the tokens would cost at Anthropic first-party API list prices.
 For a subscription login it is a proxy for each agent's share of quota, not
 a bill: the logs do not record quota consumption.
 
+Model class and subscription pool:
+  Every model falls in a class (fable, opus, sonnet, haiku, other; mythos
+  counts as fable) and a pool, the way subscription quota splits usage:
+  `fable` or `non-fable` (`other` for non-Claude models). `--by` accepts
+  `class` and `pool` as grouping dimensions. Whenever each row belongs to a
+  single pool (grouping includes model, class or pool), a `pool%` column
+  gives the row's share of its pool's cost beside `share`, its share of the
+  total. `--classes` prints a class and pool summary after the main table.
+
 Usage:
   scripts/agent_usage.py [--since 2026-11-01] [--until 2026-11-27]
                          [--project SUBSTR] [--source ccc [--by-variant]]
-                         [--by agent,model] [--no-model] [--csv]
-                         [--root DIR ...]
+                         [--by agent,model|class|pool] [--no-model]
+                         [--classes] [--csv] [--root DIR ...]
 """
 
 from __future__ import annotations
@@ -68,6 +77,24 @@ FAST_MULTIPLIER = 2.0
 # Haiku 5.5 charges 5x above a 100K-token prompt.
 HAIKU55_LONG_PROMPT = 100_000
 HAIKU55_LONG_MULTIPLIER = 5.0
+
+
+def model_class(model: str) -> str:
+    """fable, opus, sonnet or haiku for a Claude model; mythos is fable; else other."""
+    m = model.lower()
+    if "fable" in m or "mythos" in m:
+        return "fable"
+    for cls in ("opus", "sonnet", "haiku"):
+        if cls in m:
+            return cls
+    return "other"
+
+
+def class_pool(cls: str) -> str:
+    """The subscription quota pool a model class draws on."""
+    if cls == "fable":
+        return "fable"
+    return "other" if cls == "other" else "non-fable"
 
 
 def price_for(model: str) -> tuple[float, float, float] | None:
@@ -317,13 +344,16 @@ def variant(agents_config: str | None) -> str:
     return p.name
 
 
-def scan_ccc(audit_dir: Path, by: list[str], since, until, project_filter):
+def scan_ccc(audit_dir: Path, since, until, project_filter):
     """One row per ccc invocation that finished, from its `end` record.
 
     Claude runs carry Claude Code's own cost (`native.modelUsage`), which
     covers the whole subprocess including its in-process subagents. Codex
     runs carry tokens only; their cost is left at 0 and flagged.
+
+    Tallies are keyed by FIELDS["ccc"]; `regroup` turns them into rows.
     """
+    by = FIELDS["ccc"]
     variants: dict[str, str] = {}
     index = audit_dir / "traces.jsonl"
     if index.exists():
@@ -397,32 +427,69 @@ def scan_ccc(audit_dir: Path, by: list[str], since, until, project_filter):
     return grouped, unpriced
 
 
-def rows(grouped: dict[tuple[str, ...], Tally]):
-    total = sum(t.cost for t in grouped.values()) or 1.0
-    return [(k, t, t.cost / total) for k, t in sorted(grouped.items(), key=lambda kv: -kv[1].cost)]
-
-
-def group_transcripts(sc: Scanner, by: list[str]) -> dict[tuple[str, ...], Tally]:
+def regroup(base: dict[tuple[str, ...], Tally], fields: list[str], by: list[str]) -> dict[tuple[str, ...], Tally]:
+    """Re-key tallies keyed by `fields` to `by`, which may also name class and pool."""
     grouped: dict[tuple[str, ...], Tally] = defaultdict(Tally)
-    for (agent, model), t in sc.tallies.items():
-        dims = {"agent": agent, "model": model}
+    for key, t in base.items():
+        dims = dict(zip(fields, key))
+        dims["class"] = model_class(dims["model"])
+        dims["pool"] = class_pool(dims["class"])
         grouped[tuple(dims[d] for d in by)].add(t)
     return grouped
 
 
+def pool_resolver(by: list[str]):
+    """A function from a row key to its pool, or None when a row can span pools.
+
+    None too when grouping by pool alone, where every row is its whole pool.
+    """
+    if by == ["pool"]:
+        return None
+    for dim, to_pool in (
+        ("pool", lambda v: v),
+        ("class", class_pool),
+        ("model", lambda m: class_pool(model_class(m))),
+    ):
+        if dim in by:
+            i = by.index(dim)
+            return lambda key: to_pool(key[i])
+    return None
+
+
+def rows(grouped: dict[tuple[str, ...], Tally], by: list[str]):
+    """(key, tally, share of total cost, share of its pool's cost or None), costliest first."""
+    total = sum(t.cost for t in grouped.values()) or 1.0
+    pool_of = pool_resolver(by)
+    pool_totals: dict[str, float] = defaultdict(float)
+    if pool_of:
+        for k, t in grouped.items():
+            pool_totals[pool_of(k)] += t.cost
+    out = []
+    for k, t in sorted(grouped.items(), key=lambda kv: -kv[1].cost):
+        pool_share = None
+        if pool_of:
+            pool_share = t.cost / (pool_totals[pool_of(k)] or 1.0)
+        out.append((k, t, t.cost / total, pool_share))
+    return out
+
+
 def print_table(table, by: list[str], as_csv: bool) -> None:
+    has_pool = any(ps is not None for *_, ps in table)
     if as_csv:
         w = csv.writer(sys.stdout)
-        w.writerow(by + ["sessions", "requests", "input", "cache_write", "cache_read", "output", "cost_usd", "share"])
-        for key, t, share in table:
+        w.writerow(by + ["sessions", "requests", "input", "cache_write", "cache_read", "output", "cost_usd", "share"]
+                   + (["pool_share"] if has_pool else []))
+        for key, t, share, pool_share in table:
             w.writerow([*key, len(t.sessions), t.requests, t.input,
                         t.cache_write_5m + t.cache_write_1h, t.cache_read,
-                        t.output, f"{t.cost:.4f}", f"{share:.4f}"])
+                        t.output, f"{t.cost:.4f}", f"{share:.4f}"]
+                       + ([f"{pool_share:.4f}"] if has_pool else []))
         return
     label = " / ".join(by)
-    label_w = max([len(" / ".join(k)) for k, _, _ in table] + [len(label), 5])
+    label_w = max([len(" / ".join(k)) for k, *_ in table] + [len(label), 5])
     hdr = (f"{label:<{label_w}}  {'sess':>6} {'reqs':>7} {'input':>8} {'c.write':>8} "
-           f"{'c.read':>8} {'output':>8} {'cost $':>10} {'share':>6}")
+           f"{'c.read':>8} {'output':>8} {'cost $':>10} {'share':>6}"
+           + (f" {'pool%':>6}" if has_pool else ""))
     print(hdr)
     print("-" * len(hdr))
     grand = Tally()
@@ -432,17 +499,23 @@ def print_table(table, by: list[str], as_csv: bool) -> None:
                 f"{fmt_tokens(t.input):>8} {fmt_tokens(t.cache_write_5m + t.cache_write_1h):>8} "
                 f"{fmt_tokens(t.cache_read):>8} {fmt_tokens(t.output):>8} {t.cost:>10.2f}{tail}")
 
-    for key, t, share in table:
+    for key, t, share, pool_share in table:
         grand.add(t)
-        print(line(" / ".join(key), t, f"{'*' if t.unpriced_requests else ' '}{share:>6.1%}"))
+        tail = f"{'*' if t.unpriced_requests else ' '}{share:>6.1%}"
+        if has_pool:
+            tail += f" {pool_share:>6.1%}"
+        print(line(" / ".join(key), t, tail))
     print("-" * len(hdr))
     print(line("TOTAL", grand, ""))
 
 
-DIMS = {
+# The fields each source's raw tallies are keyed by.
+FIELDS = {
     "transcripts": ["agent", "model"],
     "ccc": ["agent", "variant", "profile", "harness", "model"],
 }
+# Grouping dimensions: the raw fields plus those derived from the model.
+DIMS = {source: fields + ["class", "pool"] for source, fields in FIELDS.items()}
 
 
 def main() -> int:
@@ -452,7 +525,11 @@ def main() -> int:
                          "ccc: ccc's audit log (adds variant, profile, Codex)")
     ap.add_argument("--by", default="agent,model",
                     help="comma-separated grouping: agent,model (transcripts); "
-                         "agent,variant,profile,harness,model (ccc). Default: agent,model")
+                         "agent,variant,profile,harness,model (ccc); class and pool "
+                         "(either source). Default: agent,model")
+    ap.add_argument("--classes", action="store_true",
+                    help="after the main table, print cost by model class (share of total "
+                         "and of its pool) and by pool (fable vs non-fable)")
     ap.add_argument("--by-variant", action="store_true",
                     help="--source ccc only: add variant after agent in the grouping")
     ap.add_argument("--no-model", action="store_true", help="drop model from the grouping")
@@ -478,16 +555,23 @@ def main() -> int:
     bad = [d for d in by if d not in DIMS[args.source]]
     if bad:
         ap.error(f"--by {','.join(bad)} not available for --source {args.source}")
+    if args.classes and args.csv:
+        ap.error("--classes prints extra tables, which --csv cannot hold: use --by class or --by pool")
 
     if args.source == "ccc":
-        grouped, unpriced = scan_ccc(args.audit_dir, by, args.since, args.until, args.project)
+        base, unpriced = scan_ccc(args.audit_dir, args.since, args.until, args.project)
         bad_lines = 0
     else:
         roots = args.root or [Path.home() / ".claude" / "projects"]
         sc = scan(roots, args.project, args.since, args.until)
-        grouped, unpriced, bad_lines = group_transcripts(sc, by), sc.unpriced_models, sc.bad_lines
+        base, unpriced, bad_lines = sc.tallies, sc.unpriced_models, sc.bad_lines
+    fields = FIELDS[args.source]
 
-    print_table(rows(grouped), by, args.csv)
+    print_table(rows(regroup(base, fields, by), by), by, args.csv)
+    if args.classes:
+        for summary_by in (["class"], ["pool"]):
+            print()
+            print_table(rows(regroup(base, fields, summary_by), summary_by), summary_by, False)
     if unpriced:
         print("\n* rows include runs with no price, left out of cost:",
               ", ".join(f"{m} ({n})" for m, n in sorted(unpriced.items())), file=sys.stderr)

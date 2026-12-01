@@ -62,6 +62,14 @@
   and can also split by variant (`--by-variant`), profile or harness, and
   counts Codex tokens. Filter with `--since`, `--until` and `--project`;
   `--csv` writes the raw counts.
+- **`agent_usage.py` splits usage by model class and subscription pool.**
+  `--by` now takes `class` (fable, opus, sonnet, haiku, other; mythos counts
+  as fable) and `pool` (`fable` or `non-fable`, the split subscription quota
+  uses). When each row falls in one pool (grouping includes model, class or
+  pool), a new `pool%` column gives the row's share of its pool's cost:
+  a Fable row against all Fable, an Opus row against everything but Fable.
+  `share` is still the share of the total. `--classes` adds a summary after
+  the main table: cost by class, then by pool.
 - **`freeform` workers launch their own explorers.** `worker` and
   `worker-high` now carry the explorer rules and the `ccc` launch
   instructions, so a worker hands a code question to `ccc run explorer`
