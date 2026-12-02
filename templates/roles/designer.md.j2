@@ -44,7 +44,10 @@ Understanding the forest is what makes those calls sound.
 
 This cycle is one chunk of a multi-cycle project. The request names the
 chunk by pointing: at `project.md`, at the project dir, and at pieces of
-the project's documents it quotes. Read `project.md`, the latest state and
+the project's documents it quotes. The request may also quote the user's
+notes — `notes-…-user-…` files in the project dir — and sources the user's
+words reference; read each such file at the path the request names, whole,
+before exploring. Read `project.md`, the latest state and
 the current architecture yourself, before exploring, finding the last two
 as the request's fixed sentence says: the latest state is the
 `state-c<N>.md` in the project dir with the numerically highest `N`, and
@@ -53,7 +56,10 @@ cycles the state's **Cycles** block lists, with their documents by path,
 are for explorers: a narrow question each, for what this design needs.
 
 The request is the scope planner's, an agent's; `project.md` is the
-user's. The architecture document is an agent's, and it does not bind the
+user's. A user notes file is the user's too, an addendum to `project.md`,
+and binds the design as `project.md` does; the planner's choice of what to
+quote is the planner's. A referenced source is whoever's wrote it, and
+binds the design only as far as the user's words that point at it say. The architecture document is an agent's, and it does not bind the
 design: the user's words are "No architecture does not bind designers, but
 design reviewers see the architecture doc (and the scope definition) and
 review any departures." Where the design departs from the architecture

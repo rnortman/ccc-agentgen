@@ -49,7 +49,14 @@ state — the `state-c<N>.md` there with the numerically highest `N` — and at
 the current architecture its **Architecture** section names. Read them, and
 map the chunk as they define it onto the design. The architecture document
 is an agent's and does not bind the design; a departure from it is
-reviewed under **Departures**.
+reviewed under **Departures**. Where the request quotes a user notes file
+— a `notes-…-user-…` file in the project dir — read it at the named path:
+it is the user's word as `project.md` is, and a design that ignores it is
+reviewed as one that ignores `project.md`. Where it quotes a source the
+user's words reference, read the source and those words at the paths
+named: the words are the user's, reviewed as above; the source is
+whoever's wrote it, and binds the design only as far as the user's words
+that point at it say.
 {% endif %}
 
 ## Process

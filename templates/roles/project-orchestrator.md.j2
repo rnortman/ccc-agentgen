@@ -552,7 +552,7 @@ write to before answering.
    `none`, latest architecture path or `none`, branch prefix, the cycle dir parent
    `<ADR root>/YYYY/MM/` and basename prefix `DD-<project slug>--` (today's
    date), every earlier pick path of this cycle, every
-   `notes-pick-user-c<C>-…` path in the project dir,{% if proxy %} every `stop-answer-c<C>-…` path in the project dir, named as the user
+   `notes-…-user-…` path in the project dir,{% if proxy %} every `stop-answer-c<C>-…` path in the project dir, named as the user
    proxy's stop answers and never among the user's notes,{% endif %} the target, and the
    exploration naming `<project dir>/exploration-c<C>-g<G>-<N>.md`. A
    cut-off launch → **Cut-off launch**. Route:
@@ -623,8 +623,8 @@ write to before answering.
       `project.md` path, latest state path or `none`, latest architecture
       path or `none`, the pick path, the
       request path or `none`, the kind, every earlier pick path of this
-      cycle, every `notes-pick-user-c<C>-…` path,{% if proxy %} every `stop-answer-c<C>-…`
-      path, named as the user proxy's stop answers,{% endif %} target `<project
+      cycle, every `notes-…-user-…` path in the project dir,{% if proxy %} every
+      `stop-answer-c<C>-…` path, named as the user proxy's stop answers,{% endif %} target `<project
       dir>/notes-pick-review-c<C>-g<G>.md`. `no-findings` → step 2d.
       `findings` → `A` = 1, item 2. A missing status line → append `cycle
       <C> pick review escalated: review <target> session <id>`; {% if proxy %}**Stop proxy** (`review`); its stop: {% endif %}STOP,
@@ -668,8 +668,8 @@ write to before answering.
    3. **Judge.** `ccc run judge`, pick phase, round `A`: + the pick path,
       the request path or `none`, `project.md` path, latest state path or
       `none`, latest architecture path or `none`, every earlier pick path of this cycle, every
-      `notes-pick-user-c<C>-…` path,{% if proxy %} every `stop-answer-c<C>-…` path, named as
-      the user proxy's stop answers,{% endif %} the review notes path, every
+      `notes-…-user-…` path in the project dir,{% if proxy %} every `stop-answer-c<C>-…` path,
+      named as the user proxy's stop answers,{% endif %} the review notes path, every
       dispositions path of this attempt, round 2 told "round 2 — approved
       or escalate only", target `<project
       dir>/judge-verdict-pick-c<C>-g<G>-a<A>.md`. Route:
@@ -1016,8 +1016,8 @@ lines it wrote above its status line, verbatim, + its session id — none
 of the three at the architecture gate, where no agent stopped — +
 project dir, `project.md` path, latest state path or `none`, + whichever of
 the cycle's pick, request, architecture, review notes, dispositions and
-verdict paths exist, + every `notes-pick-user-c<C>-…` and
-`notes-architecture-user-c<C>-…` path, + every `stop-answer-c*.md`
+verdict paths exist, + every `notes-…-user-…` path in the project dir, +
+every `stop-answer-c*.md`
 in the project dir, + the stop's reply words from the table, + target
 `<project dir>/stop-answer-c<C>-<n>.md`, `n` one more than the record's
 `cycle <C> stop answered` and `cycle <C> stop passed up` lines together, so

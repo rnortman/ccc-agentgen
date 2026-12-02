@@ -1,7 +1,9 @@
 {#- A project cycle's request, as the roles that write, review and judge it
-    render it: what it never holds, and the fixed sentence that points at
-    the latest state. Line breaks carry no indentation; a caller rendering
-    either inside a list item indents it. -#}
+    render it: what it never holds, what it may quote, what a referenced
+    source is, why a quotation of the user's words is none of the
+    never-list, and the fixed sentence that points at the latest state.
+    Line breaks carry no indentation; a caller rendering one inside a list
+    item indents it. -#}
 {% set request_never %}a constraint, a non-goal, a done criterion, a design
 choice, a rule, a tracker entry, a ruling, a repository list, a branch
 name, or a paraphrase of the user{% endset %}
@@ -10,3 +12,25 @@ name, or a paraphrase of the user{% endset %}
 is none before the first cycle is digested); its **Architecture** section
 names the current architecture, and its **Cycles** block lists the earlier
 cycles and their documents by path."{% endset %}
+{% set referenced_source %}a document the user's words name, in
+`project.md` or in a user notes file, that the workflow did not write, and
+never a workflow document, whoever names it: a file in the project dir
+other than `project.md` and the user notes (a state file, an architecture
+document, a pick, a stop answer) or any file in a cycle dir{% endset %}
+{% set request_quotes %}a part of `project.md`, by path and line; a part
+of a user notes file, by path and line; a part of a referenced source,
+named as the user names it — a path, a URL — and by line or section where
+it has them, together with the user's words that reference it, quoted by
+path and line, where a referenced source is {{ referenced_source }}; a piece of the current architecture, named as "the current
+architecture's **Decomposition**" and by the piece's own name; or a line
+of the open list, named as "the latest state's **Open**"{% endset %}
+{% set request_user_words %}A verbatim quotation from `project.md`, a user
+notes file or a referenced source, named as the list of what a request may
+quote says, is none of the things a request never holds, whatever it
+says: the words are the user's, or the user pointed at them, and the
+planner states nothing by carrying them. The planner's own sentence about
+what a quotation means for the chunk is a paraphrase of the user and stays
+out. A path that stands inside a verbatim quotation of the user's words
+is the user's naming, not the request's, and is no state file,
+architecture document or earlier cycle dir named by path; the request
+itself still names none, and quotes nothing from the file so named.{% endset %}

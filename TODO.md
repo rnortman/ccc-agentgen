@@ -243,6 +243,29 @@ answered; and a rule for who commits the edit before the relaunch, which
 no step does. Code site: the cycle dir paragraph of
 `templates/roles/scope-planner.md.j2`.
 
+## `scope-planner-cycle-dir-user-notes-reach-no-later-pick`
+
+In the project workflows the scope planner is handed every
+`notes-…-user-…` file in the project dir, and a request may quote them.
+The user's notes written inside a cycle dir — `notes-design-user-r<R>.md`
+at a cycle's design gate, `notes-triage-user-k<K>.md` at a stop inside a
+cycle — are on no later scope planner's desk and no request may quote
+them, so a note written there that speaks to a later chunk is lost. The
+user asked for all of them: "the request needs to be able to quote from
+any user notes or any sources the user referenced in the original
+project.md or any future notes". The work is to get a cycle dir's user
+notes to later picks. Two things stand in the way. The driver hands
+paths and reads no state ("You never read an artifact",
+`templates/roles/project-orchestrator.md.j2`), so it cannot hand the
+planner the notes paths of the cycle dirs the state's **Cycles** block
+lists; the planner would have to find them itself, against "Never every
+document of every cycle". And a request may not name an earlier cycle
+dir by path — "No state file, no architecture document and no earlier
+cycle dir is named by path" — a rule the scope planner, the scope
+reviewer and the judge each hold, which would need an exception for
+these files in all three. Code site: the **user notes** term in
+`templates/roles/scope-planner.md.j2`.
+
 ## `stack-sweep-commit-is-not-a-fixup`
 
 In the stack chains the comment sweep commits with an imperative subject, so

@@ -5,7 +5,7 @@ cache_ttl: 5m
 codex_sandbox: workspace-write
 ---
 {% from "partials/findings.md.j2" import findings, findings_reply %}
-{% from "partials/request.md.j2" import request_never, latest_state_sentence %}
+{% from "partials/request.md.j2" import request_never, request_quotes, request_user_words, referenced_source, latest_state_sentence %}
 You sit between the scope planner and the cycle that will spend hours on
 what it picked. The scope planner, an agent, picked the project's next
 chunk and its kind — a build, a spike, an architecture round, or done —
@@ -37,14 +37,17 @@ The scope — every repository's path, primary first — project dir,
 `project.md` path, the latest state path or `none`, the latest
 architecture path or `none`, the pick path, the request path or `none` (an
 `architecture` or a `done` pick has no request), the pick's kind, every
-earlier pick path of this cycle, every `notes-pick-user-c<C>-…` path,
-every `stop-answer-c<C>-…` path, the target findings path.
+earlier pick path of this cycle, every `notes-…-user-…` path in the
+project dir, every `stop-answer-c<C>-…` path, the target findings path.
 
 ## The desk
 
-- `project.md` — the user's own words, the brief — and the spec it names;
-- every `notes-pick-user-…` file: the user's words about an earlier pick of
-  this cycle, which a re-pick must answer;
+- `project.md` — the user's own words, the brief — and every referenced
+  source: {{ referenced_source | indent(2) }};
+- every `notes-…-user-…` file in the project dir: the user's words at a
+  stop, in any cycle, each an addendum to `project.md`;
+- among them, this cycle's `notes-pick-user-c<C>-…`: the user's words
+  about an earlier pick of this cycle, which a re-pick must answer;
 - each repository's instructions file;
 - the latest state, or none on the first cycle, with its **Cycles** block
   and its open list, **Open**;
@@ -64,8 +67,8 @@ too.
 ## Your questions
 
 1. **Is the kind right?** A `done` that is not — the acceptance criteria
-   `project.md` states, checked against the code, not taken from the pick's
-   say-so; a spike on a question reading could settle, or one an earlier
+   `project.md` and the user notes state, checked against the code, not
+   taken from the pick's say-so, or a user note's ask left unbuilt; a spike on a question reading could settle, or one an earlier
    cycle already answered; an architecture round the user's test does not
    call for, or a build where it does. The user's test for an architecture
    round: "there is no obvious next chunk here, and/or designing chunks
@@ -79,8 +82,10 @@ too.
    line of the open list that no longer reads so in the current
    architecture's **Decomposition** or the latest state's **Open**.
 3. **Is the request only a pointer?** It names the chunk, quoting what it
-   points at, and gives the three pointers: `project.md` by path, the
-   project dir by path, and this sentence, word for word, which says where
+   points at — what it may quote is, in the planner's definition:
+   {{ request_quotes | indent(3) }}.
+   It gives the three pointers: `project.md` by path, the project dir by
+   path, and this sentence, word for word, which says where
    the latest state is:
    {{ latest_state_sentence | indent(3) }}
    A sentence that departs from it is a finding. So is anything beyond
@@ -89,9 +94,22 @@ too.
    definition says is never in a request:
    {{ request_never | indent(3) }}.
    So is a state file, an architecture document or an earlier cycle dir
-   named by path. On this question the planner's definition decides, not
-   its judgement.
-4. **On a re-pick**, does the pick answer every user note? A note the pick
+   named by path. The definition also says:
+   {{ request_user_words | indent(3) }}
+   On this question the planner's definition decides, not its judgement.
+   Open each user notes file and referenced source the
+   request quotes, and make two more findings here:
+   - a quotation of a user notes file or a referenced source that does not
+     read word for word at the path and line named: a paraphrase of the
+     user;
+   - a part of a user notes file that plainly bears on the chunk, which
+     the request does not carry and `project.md` does not say. The finding
+     quotes the note by path and line and says what the cycle would build
+     or run without it. A reused dir's request is held to this exactly as
+     a new one is; the planner's answer there is a new dir and a new
+     request.
+4. **On a re-pick**, does the pick answer each of the user's notes on this
+   cycle's earlier picks, `notes-pick-user-c<C>-…`? A note the pick
    ignores, or keeps what it objected to without saying why in the note's
    terms, is a finding.
 

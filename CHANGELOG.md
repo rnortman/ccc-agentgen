@@ -11,7 +11,11 @@
   preference file before `agentgen deploy`**, and set the new roles'
   overrides there if you want them. The planner only picks the next
   chunk and its kind — `build`, `spike`, `architecture` or `done` — and
-  its `request.md` only points at `project.md` and the project dir. An
+  its `request.md` only points at `project.md` and the project dir. A
+  note you write at a pick or an architecture gate is an addendum to
+  `project.md`: every later pick reads it, the later note wins where two
+  conflict, and the request may quote any of your notes, and any source
+  `project.md` or a note points at, that bear on its chunk. An
   architecture round writes `architecture-c<C>.md` in the project dir,
   reviewed, judged and gated (by you; in `-auto` by the user proxy while
   you are away). A build's designer may hand its chunk back

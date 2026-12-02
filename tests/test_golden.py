@@ -119,6 +119,34 @@ PROJECT_SEQUENCING_WORDING = (
         " ruled",
     ),
 )
+# What a project request may quote, what a referenced source is, and why a
+# quotation of the user's words is none of what a request never holds:
+# rendered alike by the scope planner, the scope reviewer and the
+# pick-phase judge.
+REFERENCED_SOURCE = (
+    "a document the user's words name, in `project.md` or in a user notes file, that the workflow did"
+    " not write, and never a workflow document, whoever names it: a file in the project dir other than"
+    " `project.md` and the user notes (a state file, an architecture document, a pick, a stop answer)"
+    " or any file in a cycle dir"
+)
+REQUEST_QUOTES = (
+    "a part of `project.md`, by path and line; a part of a user notes file, by path and line; a part"
+    " of a referenced source, named as the user names it — a path, a URL — and by line or section"
+    " where it has them, together with the user's words that reference it, quoted by path and line,"
+    " where a referenced source is " + REFERENCED_SOURCE + "; a piece of the current architecture,"
+    " named as \"the current architecture's **Decomposition**\" and by the piece's own name; or a"
+    " line of the open list, named as \"the latest state's **Open**\""
+)
+REQUEST_USER_WORDS = (
+    "A verbatim quotation from `project.md`, a user notes file or a referenced source, named as the"
+    " list of what a request may quote says, is none of the things a request never holds, whatever it"
+    " says: the words are the user's, or the user pointed at them, and the planner states nothing by"
+    " carrying them. The planner's own sentence about what a quotation means for the chunk is a"
+    " paraphrase of the user and stays out. A path that stands inside a verbatim quotation of the"
+    " user's words is the user's naming, not the request's, and is no state file, architecture"
+    " document or earlier cycle dir named by path; the request itself still names none, and quotes"
+    " nothing from the file so named."
+)
 # In `-auto` the judge also adjudicates the pick review, a phase the plain
 # variant's cycle gate makes the user's.
 PROJECT_PICK_PHASE = (
@@ -138,12 +166,18 @@ PROJECT_PICK_PHASE = (
     'latest state that departs, word for word, from this one: "The latest project state is the '
     '`state-c<N>.md` in the project dir with the numerically highest `N` (there is none before the '
     'first cycle is digested); its **Architecture** section names the current architecture, and its '
-    '**Cycles** block lists the earlier cycles and their documents by path." - A request the review '
-    'never saw — the '
+    '**Cycles** block lists the earlier cycles and their documents by path." The definition also'
+    " says: " + REQUEST_USER_WORDS + " So a **Kept** is disputed, too, whenever the request quotes"
+    " something outside what it may quote — " + REQUEST_QUOTES + " — or carries a quotation that"
+    " does not read word for word at its named place. A **Kept** against a finding that a user note"
+    " bearing on the chunk is missing from the request is weighed like any other: whether a note"
+    " bears on a chunk is judgement, and neither side wins by default. - A request the review never"
+    " saw — the "
     'responder wrote it, turning a pick with no request into a build or a spike, or leaving a reused '
     "cycle dir for a new one — gets the reviewer's four questions from you: is the kind right; is "
-    'this a defensible next chunk; is the request only a pointer; does a re-pick answer every user '
-    "note? A request that fails one makes that disposition disputed. - A disputed item's concrete fix"
+    "this a defensible next chunk; is the request only a pointer; does a re-pick answer each of the"
+    " user's notes on this cycle's earlier picks? A request that fails one makes that disposition"
+    " disputed. - A disputed item's concrete fix"
     ' is bounded to the pick and the request: you pick no chunk of your own. '
 )
 # In both project variants the judge adjudicates an architecture round's
@@ -184,7 +218,7 @@ PROJECT_JUDGE_WORDING = (
         "or the document for a design phase; every reviewer notes path",
         "or the document for a design phase, or, in a pick phase, the pick and the request (or none for"
         " an `architecture` or `done` pick), with `project.md`, the spec it names, every"
-        " `notes-pick-user-…` file, the current architecture, the latest state and the code as ground"
+        " `notes-…-user-…` file, the current architecture, the latest state and the code as ground"
         " truth, and every earlier pick of the cycle as the record a re-pick answers"
         + PROJECT_ARCHITECTURE_INPUTS,
     ),
@@ -218,12 +252,18 @@ PROJECT_USER_PROXY_WORDING = (
 PROJECT_DESIGNER_SECTION = (
     " ## The project This cycle is one chunk of a multi-cycle project. The request names the chunk by"
     " pointing: at `project.md`, at the project dir, and at pieces of the project's documents it"
-    " quotes. Read `project.md`, the latest state and the current architecture yourself, before"
+    " quotes. The request may also quote the user's notes — `notes-…-user-…` files in the project"
+    " dir — and sources the user's words reference; read each such file at the path the request"
+    " names, whole, before exploring. Read `project.md`, the latest state and the current"
+    " architecture yourself, before"
     " exploring, finding the last two as the request's fixed sentence says: the latest state is the"
     " `state-c<N>.md` in the project dir with the numerically highest `N`, and its **Architecture**"
     " section names the current architecture. The earlier cycles the state's **Cycles** block lists,"
     " with their documents by path, are for explorers: a narrow question each, for what this design"
-    " needs. The request is the scope planner's, an agent's; `project.md` is the user's. The"
+    " needs. The request is the scope planner's, an agent's; `project.md` is the user's. A user"
+    " notes file is the user's too, an addendum to `project.md`, and binds the design as `project.md`"
+    " does; the planner's choice of what to quote is the planner's. A referenced source is whoever's"
+    " wrote it, and binds the design only as far as the user's words that point at it say. The"
     " architecture document is an agent's, and it does not bind the design: the user's words are \"No"
     " architecture does not bind designers, but design reviewers see the architecture doc (and the"
     " scope definition) and review any departures.\" Where the design departs from the architecture"
@@ -268,7 +308,13 @@ PROJECT_DESIGN_REVIEWER_WORDING = (
         " state — the `state-c<N>.md` there with the numerically highest `N` — and at the current"
         " architecture its **Architecture** section names. Read them, and map the chunk as they define"
         " it onto the design. The architecture document is an agent's and does not bind the design; a"
-        " departure from it is reviewed under **Departures**.",
+        " departure from it is reviewed under **Departures**. Where the request quotes a user notes"
+        " file — a `notes-…-user-…` file in the project dir — read it at the named path: it is the"
+        " user's word as `project.md` is, and a design that ignores it is reviewed as one that ignores"
+        " `project.md`. Where it quotes a source the user's words reference, read the source and those"
+        " words at the paths named: the words are the user's, reviewed as above; the source is"
+        " whoever's wrote it, and binds the design only as far as the user's words that point at it"
+        " say.",
     ),
     (
         "- **Internal consistency** —",
@@ -3885,10 +3931,12 @@ def test_project_pick_is_reviewed_before_it_runs(builds):
             "latest state path or `none`",
             "latest architecture path or `none`",
             "every earlier pick path of this cycle",
-            "every `notes-pick-user-c<C>-…` path",
+            "every `notes-…-user-…` path in the project dir",
         ):
             assert given in reviewer, f"{where}: reviewer is handed {given}"
             assert given in judge, f"{where}: judge is handed {given}"
+        assert "`notes-pick-user-c<C>-…` path" not in reviewer, where
+        assert "`notes-pick-user-c<C>-…` path" not in judge, where
         assert "review escalated: review <target> session <id>" in reviewer, where
         assert "`ccc run scope-planner`, mode **respond**" in respond, where
         assert "target `<project dir>/dispositions-pick-c<C>-g<G>-a<A>.md`" in respond, where
@@ -3954,7 +4002,22 @@ def test_scope_reviewer_asks_its_four_questions(builds):
             "1. **Is the kind right?**",
             "2. **Is this a defensible next chunk?**",
             "3. **Is the request only a pointer?**",
-            "4. **On a re-pick**, does the pick answer every user note?",
+            "4. **On a re-pick**, does the pick answer each of the user's notes on this cycle's"
+            " earlier picks, `notes-pick-user-c<C>-…`?",
+            "the acceptance criteria `project.md` and the user notes state",
+            "or a user note's ask left unbuilt",
+            "a quotation of a user notes file or a referenced source that does not read word for word at"
+            " the path and line named: a paraphrase of the user",
+            "a part of a user notes file that plainly bears on the chunk, which the request does not"
+            " carry and `project.md` does not say",
+            "A reused dir's request is held to this exactly as a new one is",
+            "every `notes-…-user-…` path in the project dir",
+            "2. **Is this a defensible next chunk?** Against `project.md`, the current architecture and"
+            " the state: another chunk that plainly must come first; a chunk already delivered, by the"
+            " state's **Cycles**; one far from the size of one design; a reused cycle dir whose request"
+            " does not name the chunk the pick describes, or quotes a piece of the architecture or a"
+            " line of the open list that no longer reads so in the current architecture's"
+            " **Decomposition** or the latest state's **Open**.",
             "categories here: `pick-` only",
             "## Not this reviewer's job",
             "The planner may keep its pick against your finding",
@@ -3966,6 +4029,7 @@ def test_scope_reviewer_asks_its_four_questions(builds):
             "the latest architecture path or `none`",
         ):
             assert phrase in flat, f"{where}: {phrase}"
+        assert "does the pick answer every user note" not in flat, where
         assert "fidelity-" not in flat, where
         assert "**Remaining**" not in flat, where
         assert spawn_references(body) == set(), where
@@ -3979,18 +4043,86 @@ REQUEST_NEVER = (
 
 def test_request_rules_read_the_same_to_writer_reviewer_and_judge(builds):
     """The scope planner, the scope reviewer and the pick-phase judge render
-    one list of what a request never holds and one fixed sentence pointing at
-    the latest state, so the question the planner's definition decides is
+    one list of what a request never holds, one list of what it may quote,
+    one sentence on the user's quoted words and one fixed sentence pointing
+    at the latest state, so the question the planner's definition decides is
     decided from the same text by all three.
     """
     build = builds[PROJECT_AUTO_STEM]
+    # The planner's **Terms** and the reviewer's desk each render the
+    # definition of a referenced source once more, beside `request_quotes`.
+    referenced_source_count = {"scope-planner": 2, "scope-reviewer": 2, "judge": 1}
     for role_id in ("scope-planner", "scope-reviewer", "judge"):
         for name, body in build.bodies(role_id):
             flat = " ".join(body.split())
             where = f"{PROJECT_AUTO_STEM}/{name}"
             assert flat.count(REQUEST_NEVER) == 1, where
             assert flat.count(REQUEST_FIXED_SENTENCE) == 1, where
+            assert flat.count(REQUEST_QUOTES) == 1, where
+            assert flat.count(REQUEST_USER_WORDS) == 1, where
+            assert flat.count(REFERENCED_SOURCE) == referenced_source_count[role_id], where
+            assert "the workflow did not write" not in flat.replace(REFERENCED_SOURCE, ""), where
             assert "that changes the meaning" not in flat, where
+
+
+def test_pick_side_is_handed_every_user_note_of_the_project(builds):
+    """The driver hands the scope planner, and the user proxy at a project
+    stop, every user notes file in the project dir, not this cycle's pick
+    notes alone; it still writes each pick note at its own path.
+    """
+    proxied = 0
+    for where, flat, _variant in _project_driver_bodies(builds):
+        pick = _between(flat, "b. **Launch the pick.**", "3. **Run the cycle.**")
+        launch = _between(pick, "`ccc run scope-planner`, mode **pick**", "A cut-off launch")
+        assert "every `notes-…-user-…` path in the project dir" in launch, where
+        assert "`notes-pick-user-c<C>-…` path" not in launch, where
+        assert "verbatim to `<project dir>/notes-pick-user-c<C>-g<G>.md`" in pick, where
+        if "`ccc run user-proxy`" not in flat:
+            continue
+        proxied += 1
+        proxy = _between(flat, "`ccc run user-proxy`", "A cut-off launch")
+        assert "every `notes-…-user-…` path in the project dir" in proxy, where
+        assert "`notes-pick-user-c<C>-…` and" not in proxy, where
+        assert "`notes-architecture-user-c<C>-…` path" not in proxy, where
+    assert proxied, "no project driver runs a user proxy"
+
+
+def test_cycle_roles_read_the_user_notes_a_request_quotes(builds):
+    """In both project variants the designer, the design reviewer and the
+    experimenter read a user notes file the request quotes at its path, as
+    the user's; none is told to read every note in the project dir.
+    """
+    for stem in PROJECT_EMBEDS:
+        build = builds[stem]
+        phrases = {
+            "designer": (
+                "The request may also quote the user's notes — `notes-…-user-…` files in the project"
+                " dir — and sources the user's words reference; read each such file at the path the"
+                " request names, whole, before exploring.",
+                "A user notes file is the user's too, an addendum to `project.md`, and binds the design"
+                " as `project.md` does",
+                "A referenced source is whoever's wrote it, and binds the design only as far as the"
+                " user's words that point at it say.",
+            ),
+            "design-reviewer": (
+                "Where the request quotes a user notes file — a `notes-…-user-…` file in the project"
+                " dir — read it at the named path: it is the user's word as `project.md` is",
+                "the source is whoever's wrote it, and binds the design only as far as the user's words"
+                " that point at it say.",
+            ),
+            "experimenter": (
+                "What the request quotes from `project.md`, a user notes file — a `notes-…-user-…` file"
+                " in the project dir — or a source the user's words reference is the user's, or what"
+                " the user pointed at: read it at the path named and run the experiment within it.",
+            ),
+        }
+        for role_id, wanted in phrases.items():
+            for name, body in build.bodies(role_id):
+                flat = " ".join(body.split())
+                where = f"{stem}/{name}"
+                for phrase in wanted:
+                    assert phrase in flat, f"{where}: {phrase}"
+                assert "every `notes-…-user-…`" not in flat, where
 
 
 def test_scope_planner_responds_to_the_pick_review(builds):
@@ -4274,8 +4406,28 @@ def test_scope_planner_picks_and_the_digester_records(builds):
                 "Never in a request: a constraint, a non-goal, a done criterion",
                 "`architecture` and `done` make no cycle dir.",
                 "the latest architecture path or `none`",
+                "\"The user's notes, and the sources they name, that bear on this chunk:\"",
+                "Only the user's files are named by file path: `project.md`, a user notes file, a"
+                " referenced source.",
+                "A reused request is held to the notes bullet of **The request** as a new one is",
+                "then, within a cycle, every `notes-pick-user-c<C>-…` by `g` before every"
+                " `notes-architecture-user-c<C>-…` by `n`",
+                "what each of the user's notes on this cycle's earlier picks changed",
+                "every `notes-…-user-…` path in the project dir",
+                "every user notes file in the project dir, of this cycle and every earlier one",
+                "A `done` with a user note's ask unbuilt is not done.",
             ):
                 assert phrase in flat, f"{where}: {phrase}"
+            assert flat.count(REQUEST_QUOTES) == 1, where
+            assert flat.count(REQUEST_USER_WORDS) == 1, where
+            for absent in (
+                "Only `project.md` is named by file path",
+                "cannot both hold are **The user's call**",
+                "The user's notes that bear on this chunk",
+                "every `notes-pick-user-c<C>-…` path",
+                "what each user note changed",
+            ):
+                assert absent not in flat, f"{where}: {absent}"
             assert "TODO(" not in body, where
             assert "pr-r<R>.md" not in flat, where
             assert "## Mode: digest" not in body, where

@@ -751,14 +751,26 @@ afresh what remains, writes `pick-c<C>-g<G>.md` — its **Kind**, **Chunk**,
 
 **The request** a build or a spike runs on only points: its provenance
 line, the chunk in a few sentences quoting what it points at — lines of
-`project.md`, a piece of the current architecture's **Decomposition**, a
-line of the state's **Open** — and fixed pointers to `project.md`, the
+`project.md`, lines of your notes, a source you name, a piece of the
+current architecture's **Decomposition**, a line of the state's **Open** —
+the parts of your notes, and of the sources they name, that bear on the
+chunk, quoted under "The user's notes, and the sources they name, that
+bear on this chunk:", and fixed pointers to `project.md`, the
 project dir, and how to find the latest state there. No design, rule,
-constraint, non-goal, done criterion or tracker entry, and no state file,
-architecture document or earlier cycle dir by path. The build's designer
-reads `project.md`, the latest state and the current architecture itself;
-the architecture does not bind it, but the design names every departure
-from it, and the design reviewer checks each.
+constraint, non-goal, done criterion or tracker entry of the planner's
+own, and no state file, architecture document or earlier cycle dir by
+path. The build's designer reads `project.md`, the latest state, the
+current architecture and the notes the request quotes itself; the
+architecture does not bind it, but the design names every departure from
+it, and the design reviewer checks each.
+
+**Which of your notes carry.** A note you write at a pick or an
+architecture gate — `notes-pick-user-…` or `notes-architecture-user-…` in
+the project dir — is an addendum to `project.md`, read by every later
+pick, and the request quotes it wherever it bears on the chunk. A note you
+write at a gate or a stop inside a cycle — a cycle's design gate, a stop
+during its implementation — is read by that cycle only. A note meant for
+the whole project is written at a pick or an architecture gate.
 
 **Hand-back.** A build's designer that finds the chunk cannot be designed
 well without an architecture round writes `handback.md` in the cycle dir

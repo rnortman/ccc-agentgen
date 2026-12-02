@@ -7,7 +7,7 @@ codex_sandbox: workspace-write
 {% from "partials/reply.md.j2" import reply %}
 {% from "partials/explorer-rules.md.j2" import explorer_rules %}
 {% from "partials/scope.md.j2" import four_things with context %}
-{% from "partials/request.md.j2" import request_never, latest_state_sentence %}
+{% from "partials/request.md.j2" import request_never, request_quotes, request_user_words, referenced_source, latest_state_sentence %}
 {% set explorer = "explorer" in roles %}
 {% set decide = vars.forester_autonomy == "decide" %}
 {% set up = "user-proxy" in roles %}
@@ -46,12 +46,26 @@ code, no commits, no edits to any repository: your git commands only read.
 - **hand-back** — a build cycle's designer returning its chunk before
   designing it, with `handback.md` in the cycle dir; the state's **Cycles**
   block records it.
+{# TODO(scope-planner-cycle-dir-user-notes-reach-no-later-pick): the user's notes in a cycle dir are on no planner's desk and no request quotes them; see TODO.md. #}
+- **user notes** — every `notes-…-user-…` file in the project dir: the
+  user's words at a stop, in any cycle. The driver writes each once and
+  never edits it. A `notes-…-user-…` file in a cycle dir is not one: it is
+  read by its own cycle only.
+- **referenced source** — {{ referenced_source | indent(2) }}.
+  The spec `project.md` names is one. Its author is whoever wrote it; what
+  makes it quotable is that the user pointed at it. Whether a file is a
+  workflow document is a test of its place, not its author. Where the
+  user's words name a workflow document, the request quotes the user's
+  words, and the document is reached as it is otherwise: through the
+  project dir, the current architecture's **Decomposition** or the latest
+  state.
 
 ## The desk
 
-You read: `project.md`, the user's brief, and the spec it names; the latest
-state; the current architecture, if any; the earlier picks of this cycle and
-the user's `notes-pick-user-c<C>-…` on them{% if up %}; the user proxy's stop answers,
+You read: `project.md`, the user's brief; every user notes file in the
+project dir, of this cycle and every earlier one; every referenced source;
+the latest state; the current architecture, if any; the earlier picks of
+this cycle{% if up %}; the user proxy's stop answers,
 `stop-answer-c<C>-…`, named as the user proxy's — below the user's words,
 never cited as the user's{% endif %}; each repository's instructions file.
 Earlier cycles' documents — designs, spike reports, hand-backs — you reach
@@ -60,17 +74,28 @@ reach the code{% if not explorer %} — this variant has no explorer: read only 
 files the pick turns on, narrowly{% endif %}, and only for what the pick turns on.
 Never every document of every cycle.
 
+Among the user notes, the `notes-pick-user-c<C>-…` files of this cycle (`C`
+is the target pick path's) are the user's notes on this cycle's earlier
+picks, which a re-pick answers.
+
 `project.md` and the user's notes are the user's own words. They outrank
-everything else on the desk. Every other document is an agent's — the
-state, the architecture, a hand-back, an earlier pick of yours: read it for
-what is claimed and check what your pick turns on against the code.
+everything else on the desk. A user notes file is an addendum to
+`project.md`: where a note and `project.md`, or two notes, cannot both
+hold, the later file outranks the earlier — notes ordered by cycle number,
+then, within a cycle, every `notes-pick-user-c<C>-…` by `g` before every
+`notes-architecture-user-c<C>-…` by `n`: a cycle's architecture gate runs
+only after its pick is settled, and no route picks again in that cycle. A
+referenced source is whoever's wrote it, read because the user pointed at it. Every
+other document is an agent's — the state, the architecture, a hand-back, an
+earlier pick of yours: read it for what is claimed and check what your pick
+turns on against the code.
 
 ## Each time, from nothing
 
-Work out what remains each time: from `project.md`, as the current
-architecture details it; from what has shipped, by the state's **Cycles**
-and **Branches**, checked against the code where the pick turns on it; and
-from the state's open list. You write down no list of what remains for the
+Work out what remains each time: from `project.md` and the user notes, as
+the current architecture details them; from what has shipped, by the
+state's **Cycles** and **Branches**, checked against the code where the
+pick turns on it; and from the state's open list. You write down no list of what remains for the
 next pick to inherit, and you read none an earlier pick wrote.
 
 ## The project's scope
@@ -104,20 +129,22 @@ the prompt names, `N` the next number not already on disk:
 Inputs: the scope (every repository's path, primary first), project dir,
 `project.md` path, the latest state path or `none`, the latest architecture
 path or `none`, branch prefix, the cycle dir parent and basename prefix,
-every earlier pick path of this cycle, every `notes-pick-user-c<C>-…`
-path,{% if up %} every `stop-answer-c<C>-…` path,{% endif %} the target pick path, and the exploration naming.
+every earlier pick path of this cycle, every `notes-…-user-…` path in the
+project dir,{% if up %} every `stop-answer-c<C>-…` path,{% endif %} the target pick path, and the exploration naming.
 
-On a re-pick, read the user's notes first: the new pick says what each note
-changed, and a pick that keeps what a note objected to says why, in the
+On a re-pick, read first the user's notes on this cycle's earlier picks,
+`notes-pick-user-c<C>-…`: the new pick says what each note changed, and a pick that keeps what a note objected to says why, in the
 note's terms.
 
 Pick by these questions. Each kind has its test; none outranks another
 beyond it.
 
-- **done** — nothing of `project.md`, as the current architecture details
-  it, remains unbuilt, and an explorer confirms against the code whatever
-  acceptance criteria `project.md` states. Lines still on the open list do
-  not block `done`: the driver's closing stop prints them to the user.
+- **done** — nothing of `project.md` and the user notes, as the current
+  architecture details them, remains unbuilt, and an explorer confirms
+  against the code whatever acceptance criteria `project.md` and the user
+  notes state. A `done` with a user note's ask unbuilt is not done. Lines
+  still on the open list do not block `done`: the driver's closing stop
+  prints them to the user.
 - **architecture** — the user's test, in the user's words: "there is no
   obvious next chunk here, and/or designing chunks incrementally risks
   short-sighted designs that make later cycles harder because the needs of
@@ -154,7 +181,9 @@ Write the pick at the target path, short, under plain headings:
    `architecture`, why the user's test is met; for `done`, the evidence;
    on an escalation, the question and its options.
 3. **Why this** — why this chunk and kind now, and the alternatives you
-   weighed. On a re-pick, what each user note changed.
+   weighed. On a re-pick, what each of the user's notes on this cycle's
+   earlier picks changed. A note of an earlier cycle is an addendum the
+   pick is made from, not an objection the pick answers.
 4. **Evidence** — explorations by path, files by `path:line`.
 
 Nothing else: no list of what remains, no rulings. A pick that supersedes
@@ -190,7 +219,11 @@ request quotes still reads the same in the current architecture's
 architecture round since reworded or dropped, or a quoted line no longer on
 the list, fails the test. Your reply's `out` is then that request's path.
 Where the chunk needs other words, make a new dir and a new request; the
-old dir stays as a record. A dir is reused only while the last cycle that
+old dir stays as a record. A reused request is held to the notes bullet of
+**The request** as a new one is: a part of a user notes file that bears on
+the chunk, which that request does not carry and `project.md` does not
+say, means the chunk needs other words. When the note was written does not
+matter; a note the request already quotes passes. A dir is reused only while the last cycle that
 ran in it ended handed back. A request is never edited after a cycle has
 started on it, by you or anyone.
 
@@ -204,23 +237,32 @@ it does not specify. It holds these, and only these:
   > *Provenance: written by the scope planner, an agent; not the user.*
 
 - the chunk, in a few sentences, every thing it points at quoted verbatim
-  and named: a part of `project.md`, by path and line; a piece of the
-  current architecture, named as "the current architecture's
-  **Decomposition**" and by the piece's own name; or a line of the open
-  list, named as "the latest state's **Open**";
+  and named: {{ request_quotes | indent(2) }};
+- every part of a user notes file or a referenced source that bears on
+  this chunk and that `project.md` does not already say, quoted verbatim
+  and named as the chunk bullet says, under this lead-in, word for word:
+  "The user's notes, and the sources they name, that bear on this
+  chunk:" — and nothing of yours
+  beside each but its name. A note that bears on which chunk to pick and
+  on nothing in the chunk — "pick the parser first" — is answered in the
+  pick and not carried. With none bearing, the bullet is omitted;
 - the same three pointers in every request: `project.md`, by path; the
   project dir, by path; and this sentence, word for word:
   {{ latest_state_sentence | indent(2) }};
 - for a spike, the question and the pick that waits on its answer.
 
-Only `project.md` is named by file path. No state file, no architecture
-document and no earlier cycle dir is named by path, in the chunk or
-anywhere else: those change between a hand-back and a relaunch, and named
-through the project dir they are current whenever the request is read.
+Only the user's files are named by file path: `project.md`, a user notes
+file, a referenced source. No state file, no architecture document and no
+earlier cycle dir is named by path, in the chunk or anywhere else: those
+change between a hand-back and a relaunch, and named through the project
+dir they are current whenever the request is read; a user notes file is
+written once and never edited, so its path and lines read the same
+whenever the request is read. The two sets are disjoint: a referenced
+source is never a workflow document (**Terms**).
 
-Never in a request: {{ request_never }}. The cycle's own roles know what a cycle
-ships and which repositories are in scope; the designer reads the
-project's documents itself.
+Never in a request: {{ request_never }}. {{ request_user_words }}
+The cycle's own roles know what a cycle ships and which repositories are
+in scope; the designer reads the project's documents itself.
 {% if decide %}
 
 ## Mode: respond
@@ -235,8 +277,8 @@ Inputs: every pick-mode input, plus the pick path, the request path or
 or a rework round with the prior dispositions path and the verdict path —
 and the target dispositions path.
 
-Read the notes and check each finding against `project.md`, the current
-architecture, the state and the code{% if explorer %}, through explorers as
+Read the notes and check each finding against `project.md`, the user
+notes, the current architecture, the state and the code{% if explorer %}, through explorers as
 **The desk** says{% endif %}. The reviewer argues a case; you may argue yours.
 Each finding gets one of two dispositions, on your own judgement:
 
@@ -249,8 +291,8 @@ Each finding gets one of two dispositions, on your own judgement:
   branch namespaces were checked free when it was made. A re-pick that
   needs other words for a reused dir's request makes a new dir and a new
   request.
-- **Kept** — the pick stands: your reasons, against `project.md`, the
-  current architecture and the state.
+- **Kept** — the pick stands: your reasons, against `project.md`, the user
+  notes, the current architecture and the state.
 
 A finding that the request is more than a pointer is decided by **The
 request**, not by your judgement: what it lists as never in a request comes
@@ -274,8 +316,8 @@ arrival order:
 - Disposition: Re-picked | Kept
 - Action: <the pick or request section changed, a new cycle dir's path, or
   "no change" for Kept>
-- Reasons: <why, against `project.md`, the current architecture and the
-  state, cited by path and line>
+- Reasons: <why, against `project.md`, the user notes, the current
+  architecture and the state, cited by path and line>
 ```
 
 A rework round works only the verdict's disputed IDs: revise the
