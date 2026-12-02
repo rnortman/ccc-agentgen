@@ -1,0 +1,39 @@
+{#- The one document an orchestrator reads: what its author is told.
+    `reasons`: the author's main document, where reasons go.
+    `hands`: the author may commit and run commands in the scope.
+    `stack`: the cycle runs in one repository, assembled into a stack. #}
+{% set max_bytes = 2000 %}
+{#- The fixed words a parent driver resumes a stopped orchestrator with after
+    its user proxy answered; `instructions`: the form naming an instructions
+    file. The cycle orchestrator recognises them by `resume_opening`. #}
+{% set resume_opening = "The user proxy answered this stop on the user's behalf;" %}
+{% macro proxy_resume(instructions=false) -%}
+{{ resume_opening }} its answer is at <path>{% if instructions %}, and its instructions for you are at <instructions path>. Carry them out and attribute them to the user proxy.{% else %}. Act on it as the user's answer to this stop and attribute it to the user proxy.{% endif %}
+{%- endmacro %}
+{% macro instructing(reasons, hands=false, stack=false) %}
+## Instructions for the orchestrator
+
+The orchestrator opens one document of yours and no other: a sentence
+elsewhere telling "the orchestrator" or "whoever acts next" what to do is
+read by nobody. When the workflow itself must move as your result does not
+make it — a reply read another way; a step skipped, repeated or reordered;
+a subagent resumed, relaunched or abandoned — write that at the
+`for-orchestrator-…` target your prompt names and put that path in your
+status line's `orch=`: at `orch=-`, or off `status=OK`, nobody opens it.
+
+Numbered items only, under {{ max_bytes }} bytes, one move each, carried out in order
+before your result is routed; the last names the step that follows where
+that is not your result's route. Reasons, and anything for another reader,
+go in {{ reasons }}.
+{% if hands %}
+
+**Repository state is yours to fix.** Where all that clears a stop is a
+commit or a command in an unshipped repository of the scope — a leftover
+change committed or discarded, a check run again — do it, through the
+repository's hooks, and say what you did in your document. Never what only
+the user may rule, nor the work itself: code, a finding or a step to run is
+an instruction for the orchestrator.{% if stack %} In a stack shape, commit only
+while HEAD is past the round base.{% endif %}
+
+{% endif %}
+{%- endmacro %}

@@ -508,16 +508,33 @@ both working from documents, never code:
   passes the stop up when the question needs something only you hold (a
   repository brought into scope, a shipped reference, access), a step
   that cannot be undone, or when no way forward is productive. In the
-  review chain a forester `ESCALATE` in any mode goes to it first; on
-  `answered` the forester gate runs again with the answer, and a second
-  `ESCALATE` from that gate before it clears stops for you. In a project
-  it also holds the architecture gate while you are away, answering `go`
-  or directions for the architect's revision. The cycle's closing stop lists
-  every stop answer. Say `attended` at any stop to have every later
+  review chain every `ESCALATE` stop after setup goes to it first: a
+  forester `ESCALATE` in any mode (a **gate stop**), on whose `answered`
+  the forester gate runs again with the answer, and any other (a **direct
+  stop**: a launch or commit failure, a rejected push, a frozen-set
+  violation, a stop no section of the orchestrator names), on whose
+  `answered` the step that stopped runs again. A stop it has answered
+  `user_proxy_answers_per_stop` (2) times before it clears stops for you.
+  Where all that clears a stop is a commit or a command in an unshipped
+  repository of the scope, it makes it itself, as the deciding forester
+  may. In a project it also holds the architecture gate while you are
+  away, answering `go` or directions for the architect's revision. The
+  cycle's closing stop lists every stop answer. Say `attended` at any stop to have every later
   subagent question stop for you at once, `afk` to put the user proxy back;
   a launch by path can carry `attended` directly after the `request.md`
   path (`<dir>/request.md attended branch prefix: …`). Unattended is the
   default.
+
+**Instructions for the orchestrator.** The designer in triage, the deciding
+forester and the user proxy can move the workflow itself — a reply read
+another way, a step skipped, repeated or reordered, a subagent resumed or
+relaunched — by writing numbered items, at most 2,000 bytes, to
+`for-orchestrator-<basename of their first target>` beside that target and
+naming it in `orch=` on their status line. It is the one document an
+orchestrator opens; any other agent's escalation names the move it needs,
+for whoever rules on it. An orchestrator that hits a stop no section
+of its definition names writes the commands and their output to
+`stop-facts-<K>.md` and triages it like any other stop.
 
 The deciding foresters and the user proxy share one rule for what a proxy
 may decide in your place, **What you may rule** (`proxy-authority`):
@@ -826,11 +843,23 @@ yours would be: the stopped agent is resumed with fixed words naming the
 file, or the stop's own word (`skip`, `retry`, `go`) is taken; at the
 judge's stop an answer means a re-pick, and at the architecture gate a
 revision. Every later pick, review, judge, architect and digest launch of
-the cycle gets the stop answers, named as the user proxy's. At most
+the cycle gets the stop answers, named as the user proxy's. A build's
+`ESCALATE` — a stop that outlasted the cycle's own user proxy, or one in
+the cycle's setup — goes to it too, with the scope and the cycle dir, so
+it can fix repository state there; the build's orchestrator is resumed
+with the fixed words, and with a second form naming
+`for-orchestrator-stop-answer-c<C>-<n>.md` when the proxy wrote
+instructions for it. At any other step the proxy's instructions file is
+the project orchestrator's own to read. At most
 `user_proxy_stops_per_cycle` (3) stops per cycle are answered so; after
 that, and for whatever the user proxy passes up, the stop is yours. A
-build's own stops are not put to it (the cycle's user proxy already stood
-there), nor are a rejected push, a HEAD or ref check, setup or the end.
+build's `gate` is not put to it, nor are a rejected push, a HEAD, tree or
+ref check, setup or the end. In `todo-burndown-auto` the burndown driver
+does the same at a unit's `ESCALATE` and at an `incomplete` close, up to
+`user_proxy_stops_per_cycle` (3) answers per unit, writing
+`stop-answer-u<n>.md` in the unit's ADR dir; at an `incomplete` close
+it can only skip the unit, and a follow-up on its entries is your
+`retry`.
 The record gains `attended: yes|no` and, per stop, `cycle <C> stop
 answered: <step> <path>` or `cycle <C> stop passed up: <step> <path>`;
 **End** lists every such line and every cycle's `stop-answer-k*.md`.

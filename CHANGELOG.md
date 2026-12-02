@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Agents can now give the orchestrator instructions, and unattended runs
+  no longer sit idle waiting for the user.** **Deploy between cycles:** an
+  orchestrator still running the old definition treats a forester's or user
+  proxy's commit as a repository anomaly and ignores the new `orch=` key.
+  - The orchestrator reads no documents, so instructions left for it used to
+    go unread. Now the designer (in triage), the deciding forester and the
+    user proxy may write short, numbered workflow instructions (at most
+    2,000 bytes) to a `for-orchestrator-…` file and name it in a new `orch=`
+    key on their status line; the orchestrator reads that file and nothing
+    else. Other roles that need a workflow move escalate and name it.
+  - In the `-auto` variants the forester and the user proxy may themselves
+    commit and run commands in the scope's unshipped repositories to clear
+    a stop, instead of asking someone else to.
+  - In unattended cycles, every `ESCALATE` stop after setup goes to the user
+    proxy first (up to `user_proxy_answers_per_stop`, default 2, answers per
+    stop). A stop that no section of the orchestrator covers is recorded in
+    `stop-facts-<K>.md` and triaged once the design is frozen.
+  - `project-burndown-auto` sends a build's `ESCALATE` to its own user proxy.
+    `todo-burndown-auto` sends a unit's `ESCALATE` or `incomplete` close to
+    one (up to `user_proxy_stops_per_cycle`, default 3, per unit, answers in
+    `stop-answer-u<n>.md`); at an `incomplete` close the proxy can only skip
+    the unit — a follow-up is still the user's `retry`.
 - **Project workflows: a scope planner, architecture rounds and an open
   list replace the project forester.** In `project-burndown` and
   `project-burndown-auto`, `project-forester` and `plan-reviewer` are

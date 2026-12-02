@@ -511,7 +511,7 @@ RESULTS = {
 
 # Backticked words in a reply section that are grammar, not `result` tokens.
 GRAMMAR_WORDS = {
-    "status", "result", "out", "commit", "tree", "round", "clean", "dirty", "close", "open", "branch", "changelog", "size",
+    "status", "result", "out", "commit", "orch", "tree", "round", "clean", "dirty", "close", "open", "branch", "changelog", "size",
     "stack",
 }
 BACKTICKED_TOKEN_RE = re.compile(r"`([a-z][a-z-]*)`")
@@ -1191,7 +1191,9 @@ def test_rejected_stop_commit_reaches_the_burndown_operator(builds):
             assert "`artifact commit rejected:" in body, f"{embedded}/{name}"
         for name, body in builds[stem].bodies("burndown-orchestrator"):
             flat = " ".join(body.split())
-            route = flat[flat.index("- `ESCALATE` → STOP") :]
+            start = re.search(r"- `ESCALATE` → (\*\*Stop proxy\*\* \(`unit`\); its stop: )?STOP", flat)
+            assert start, f"{stem}/{name}"
+            route = flat[start.start() :]
             route = route[: route.index("A missing status line")]
             assert "surface the lines it wrote above its status line, verbatim" in route, (
                 f"{stem}/{name}"
@@ -1387,7 +1389,7 @@ def test_burndown_stops_on_an_incomplete_close(builds):
             step = flat[flat.index("4. `ccc run orchestrator") :]
             step = step[: step.index("### Never")]
             shipped = step.index("- `shipped` →")
-            incomplete = step.index("`incomplete` → STOP")
+            incomplete = re.search(r"`incomplete` → (\*\*Stop proxy\*\* \(`incomplete`\); its stop: )?STOP", step).start()
             before = step[shipped:incomplete]
             assert "Exit 1 → STOP, surface its stderr verbatim" in before, name
             exit1 = before[before.index("Exit 1 → STOP") : before.index("Exit 0 →")]
@@ -1405,7 +1407,7 @@ def test_burndown_stops_on_an_incomplete_close(builds):
                     in before), name
             assert ('the one exception to "branch on the exit code, never on the text"'
                     in step), name
-            escalated = step[step.index("- `ESCALATE` → STOP") : step.index("**Follow-up.**")]
+            escalated = step[step.index("- `ESCALATE` →") : step.index("**Follow-up.**")]
             assert ("That close exits 1 → STOP, surface its stderr verbatim, end turn, before "
                     "the exclusion: on `has lint errors` the attempt is still open.") in escalated, name
             stop = step[incomplete : step.index("- `gate` →")]
@@ -1425,7 +1427,7 @@ def test_burndown_relays_a_dry_run_close_at_every_gate(builds):
     for stem in BURNDOWN_EMBEDS:
         for name, body in builds[stem].bodies("burndown-orchestrator"):
             flat = " ".join(body.split())
-            gate = flat[flat.index("- `gate` →") : flat.index("- `ESCALATE` → STOP")]
+            gate = flat[flat.index("- `gate` →") : flat.index("- `ESCALATE` →")]
             assert "`todo-triage attempt-close --adr <ADR dir> --dry-run`" in gate, name
             assert "followed by its stdout verbatim" in gate, name
             assert "at every gate" in gate, name
@@ -3344,7 +3346,7 @@ def test_project_driver_reads_only_its_record(builds):
     project commit leaves a started build's dir to the orchestrator.
     """
     for where, flat, _ in _project_driver_bodies(builds):
-        assert "**One file you read back:** `driver-record.md`, and only it." in flat, where
+        assert "**One file you read back:** `driver-record.md`" in flat, where
         assert "You never read `out`; you pass it on." in flat, where
         assert ">> <project dir>/driver-record.md`, never edited" in flat, where
         exceptions = _between(flat, "**Write exceptions, all pure transcription:**", "**One file you read back:**")
@@ -3463,7 +3465,7 @@ def test_user_proxy_answers_unless_only_the_user_can(builds):
                 flat.index("Nothing: pass it up."),
             ]
             assert order == sorted(order), where
-            assert "You spawn no explorers and read no code." in flat, where
+            assert "You spawn no explorers and read no code beyond a tree you fix." in flat, where
             assert SPAWNING_PARTIAL_SENTINEL not in body, where
             assert "never at a `notes-…-user-…` path" in flat, where
             for section in ("**Stop**", "**Answer**", "**Undo**", "**For the user**"):
@@ -3616,9 +3618,10 @@ def _sections_naming(body: str, phrase: str) -> set[str]:
 
 
 def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
-    """Every forester `ESCALATE` meets the user proxy unless the cycle is
-    attended or the gate already had its answer; the answer goes back to a
-    relaunched gate and nowhere else, and the closing stop lists it.
+    """Every `ESCALATE` stop after setup meets the user proxy unless the
+    cycle is attended or the answers per stop reached their cap; a gate
+    stop's answer goes back to a relaunched gate, a direct stop's to the
+    step that stopped, and the closing stop lists it.
     """
     seen = set()
     for stem in REVIEW_CHAIN_STEMS:
@@ -3633,23 +3636,33 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
                 continue
             seen.add(_is_stack(build))
             stop = _section(body, "### Stop proxy")
+            cap = build.variant.vars["user_proxy_answers_per_stop"]
             for phrase in (
-                "A forester `ESCALATE`, in any mode",
-                "when **attended** is `yes`, or when the escalating gate's mode is among the **answered"
-                " gates**: a gate gets one stop answer until it clears, however many rounds of notes follow it.",
-                "the target joins the stop answers and the gate's mode the answered gates",
-                "`ccc run user-proxy`: + the gate's mode, + the forester's ruling path, named as the escalation",
-                "+ every stop answer path, + target `stop-answer-k<K>.md`",
+                "Every stop after **Setup** that ends `status=ESCALATE` comes here before it reaches the user",
+                "a **gate stop** — a forester `ESCALATE`, in any mode",
+                "or a **direct stop**, any other. A `gate` never does.",
+                f"when **attended** is `yes`, or when **proxy answers** has reached {cap}.",
+                "`ccc run user-proxy`: + `forester-log.md`, + every user notes and userproxy notes path,"
+                " + every stop answer path, + target `stop-answer-k<K>.md`. − log path.",
                 "The prompt lists no reply words.",
+                "A gate stop: + the gate's mode, + the forester's ruling path, named as the escalation",
+                "A direct stop: + the words \"direct stop\", + the lines the stop surfaces, verbatim,"
+                " + its document, where it has one.",
+                "the target joins the stop answers; proxy answers += 1; `orch=` → **Instructions for you**.",
                 "at a design or triage gate `G` = 1",
                 "id the escalated gate's id followed by `-s<K>`",
-                "its `ESCALATE`, and any later one from a gate of its mode before that mode clears, takes"
-                " the stop at once",
+                "A direct stop: the step that stopped, again.",
                 "surfacing the user proxy's target path as well when the file exists",
-                "`status=ESCALATE`, `out` the forester's ruling",
+                "The status line is the stop's own.",
                 "never joins the carried paths",
+                "**A parent's answer.** Under a parent driver, a turn of its fixed words — \"The user proxy"
+                " answered this stop on the user's behalf; …\" — is its user proxy's `answered`",
+                "the path they call instructions as `orch=`; proxy answers is not counted.",
+                "At a stop of **Setup**: no **HEAD check**, the instructions, then the step that stopped, again.",
             ):
                 assert phrase in stop, f"{where}: {phrase}"
+            for phrase in ("answered gates", "it reads documents, not code", "a gate gets one stop answer"):
+                assert phrase not in flat, f"{where}: {phrase}"
             gate = _section(body, "### Forester gate")
             assert "+ every stop answer path, + the mode's documents" in gate, where
             assert "`ESCALATE` → **Stop proxy**; its stop: STOP, surface the ruling path" in gate, where
@@ -3658,14 +3671,13 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
             if _forester_gate(build.variant, "triage"):
                 triage = _section(body, "### Triage — every post-freeze stop")
                 assert "The gate's `ESCALATE` → **Stop proxy**; its stop: STOP" in triage, where
-            assert "| user-proxy | `answered` | — | — |" in flat, where
+                assert "To the user, through **Stop proxy**:" in triage, where
+            assert "| user-proxy | `answered`, + commit | — | `orch=` |" in flat, where
             assert "| **attended** | `yes` when **Setup** step 1 recorded the word, else `no` |" in flat, where
             assert "| **stop answers** | none |" in flat, where
-            # The bound outlives the relaunch: a gate's notes rounds after an
-            # answer reach the cap again, and its next escalation is the user's.
             assert (
-                "| **answered gates** | none | a gate's mode joins when the user proxy answers its escalation"
-                " (**Stop proxy**); it leaves when a gate of that mode clears"
+                "| **proxy answers** | 0 | += 1 at each user proxy `answered` (**Stop proxy**); 0 when the stop"
+                " it answered is behind you"
             ) in flat, where
             assert "`stops answered by the user proxy: <path> …`" in flat, where
             assert ", the `stops answered by the user proxy:` line" in flat, where
@@ -3701,6 +3713,7 @@ PROJECT_STOP_TABLE = (
     "| review | 2c.1, reviewer wrote no line | skip |",
     "| respond | 2c.2, respond `ESCALATE`, missing line or failed `out` check | — |",
     "| judge | 2c.3, judge `ESCALATE`, missing line, round-2 `rework` | skip |",
+    "| build | 3, build `ESCALATE` or missing line | skip |",
     "| spike | 3, spike `ESCALATE` or missing line | skip |",
     "| digest | 4, digest not `written` | retry |",
     "| publish | 5, publisher `ESCALATE` or missing line | retry, skip |",
@@ -3710,9 +3723,10 @@ PROJECT_STOP_TABLE = (
 
 
 def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
-    """Each agent-raised stop of the driver's own meets the user proxy first,
-    with the user's words at that stop as its only other replies; a build's
-    stops and the workflow's own checks stay the user's.
+    """Each agent-raised stop of the driver's own, a build's `ESCALATE`
+    included, meets the user proxy first, with the user's words at that stop
+    as its only other replies; a build's `gate` and the workflow's own checks
+    stay the user's.
     """
     seen = set()
     for where, flat, variant in _project_driver_bodies(builds):
@@ -3739,15 +3753,18 @@ def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
             " <path>. Act on it as the user's answer to this stop and attribute it to the user proxy.\"`",
             "`answered` at the judge's stop, which resumes nobody → `G` += 1, step 2b",
             "append `cycle <C> stop passed up: <step> <target>`",
-            "a build's `gate` or `ESCALATE` (the cycle's own user proxy stood there)",
+            "a build's `gate`, the user's in every autonomy;",
+            "+ at `build` the scope, whether each repository has shipped not known, and the cycle dir,",
             "the publisher's `unpushed`",
         ):
             assert phrase in stop, f"{where}: {phrase}"
-        for step in ("pick", "review", "respond", "judge", "spike", "publish", "arch-review", "architecture"):
+        assert "the cycle's own user proxy stood there" not in stop, where
+        for step in ("pick", "review", "respond", "judge", "build", "spike", "publish", "arch-review", "architecture"):
             assert f"**Stop proxy** (`{step}`); its stop: STOP" in flat, f"{where}: {step}"
         assert "Anything else → **Stop proxy** (`digest`); its stop, and an unrecovered launch's: STOP" in flat
         build_stops = _between(flat, "- `gate` → the orchestrator ended its turn", "**spike:**")
-        assert "Stop proxy" not in build_stops and "user proxy" not in build_stops, where
+        assert build_stops.count("Stop proxy") == 1, where
+        assert "- `ESCALATE` or a missing status line → **Stop proxy** (`build`); its stop: STOP" in build_stops
         unpushed = _between(flat, "- `unpushed` → STOP", "**Stop proxy** (`publish`)")
         assert "Stop proxy" not in unpushed[: unpushed.rindex("- `ESCALATE`")], where
         assert "| user-proxy | `answered` |" in flat, where
@@ -5448,7 +5465,7 @@ def test_scope_keys_have_one_carrier_per_variant(builds):
         for name, body in build.bodies("designer"):
             where = f"{stem}/{name}"
             section = " ".join(reply_section(body).split())
-            assert GRAMMAR_LINE_RE.findall(body)[0].endswith("commit=<hash|->"), where
+            assert GRAMMAR_LINE_RE.findall(body)[0].endswith("commit=<hash|-> orch=<abs-path|->"), where
             for key in keys:
                 assert section.count(key) == (0 if stack else 1), f"{where}: {key}"
             if not stack:
@@ -5740,7 +5757,7 @@ def test_key_failure_triage_carries_the_keys(builds):
             assert ("**Key-failure triage.**" in mode) == (not stack), where
             if not stack:
                 assert "Never emit keys to make a wrong **Scope** section pass" in mode, where
-                assert "`order=<repos|-> pins=<pairs|-> next=<paths|->` after `commit=`" in body, where
+                assert "`order=<repos|-> pins=<pairs|-> next=<paths|->` after `orch=`" in body, where
 
 
 def test_forester_ship_gate_checks_the_keys_against_the_scope(builds):
@@ -5835,7 +5852,8 @@ def test_standard_payload_carries_the_scope(builds):
             gate = _section(body, "### Forester gate")
             assert "− log path except in ship mode" in gate, where
             assert "− the scope" not in gate, where
-            assert ("− round base and HEAD" in gate) == stack, where
+            assert ("− round base and HEAD" in gate) == (stack and not _decide(build.variant)), where
+            assert ("it reads documents, not code" in gate) == (not _decide(build.variant)), where
             if "forester-commentator" in build.by_id:
                 commentary = _section(body, "### Commentary")
                 assert "− log path" in commentary, where
@@ -6090,3 +6108,350 @@ def test_cycle_retrospective_carries_the_causes_and_the_episode_fields(builds):
         assert "What you copy is copied unchanged, dollar figures included" in flat, name
         assert "at least 2% of the cycle's total or at least $1" in flat, name
         assert "the largest Fable cost first" in flat, name
+
+
+INSTRUCTIONS_HEADING = "## Instructions for the orchestrator"
+REPOSITORY_STATE = "**Repository state is yours to fix.**"
+STACK_COMMIT_RULE = "In a stack shape, commit only while HEAD is past the round base."
+INSTRUCTIONS_KEY_LINE = "commit=<hash|-> orch=<abs-path|->"
+DRIVER_ROLES = ("orchestrator", "project-orchestrator", "burndown-orchestrator", "triage-orchestrator")
+NON_AUTHOR_PARAGRAPH = (
+    "The orchestrator driving this workflow routes on status lines and opens no document you write."
+    " Where your escalation needs the workflow itself to move — a step skipped, repeated or run out"
+    " of order — it names that move, for whoever rules on it."
+)
+REMOVED_READ_NOTHING = (
+    "read nothing it writes, and",
+    "you never read it, and",
+    "— you read nothing —",
+    "You still read nothing and decide nothing here",
+)
+
+
+def _instructions_limit() -> str:
+    source = (TEMPLATES / "partials" / "orchestrator-instructions.md.j2").read_text()
+    found = re.findall(r"\{% set max_bytes = (\d+) %\}", source)
+    assert len(found) == 1, found
+    return found[0]
+
+
+def _author(build: Build, role_id: str) -> bool:
+    return role_id in ("designer", "user-proxy") or (role_id == "forester" and _decide(build.variant))
+
+
+def test_authors_write_instructions_for_the_orchestrator(builds):
+    """The designer, the deciding forester and the user proxy are told how to
+    reach the orchestrator and carry `orch=` on their status line; the two
+    proxies may fix repository state, and the advising forester may not.
+    """
+    limit = _instructions_limit()
+    seen = set()
+    for stem in REVIEW_CHAIN_STEMS + [PROJECT_STEM, PROJECT_AUTO_STEM, BURNDOWN_STEM, BURNDOWN_AUTO_STEM]:
+        build = builds[stem]
+        stack = _is_stack(build)
+        for role_id in ("designer", "forester", "user-proxy"):
+            if role_id not in build.by_id:
+                continue
+            author = _author(build, role_id)
+            hands = author and role_id != "designer"
+            for name, body in build.bodies(role_id):
+                where = f"{stem}/{name}"
+                flat = " ".join(body.split())
+                line = GRAMMAR_LINE_RE.findall(body)[0]
+                assert (body.count(INSTRUCTIONS_HEADING) == 1) == author, where
+                assert (INSTRUCTIONS_KEY_LINE in line) == author, where
+                assert (REPOSITORY_STATE in flat) == hands, where
+                assert (STACK_COMMIT_RULE in flat) == (hands and stack), where
+                if author:
+                    seen.add(role_id)
+                    section = _raw_section(body, INSTRUCTIONS_HEADING)
+                    section_flat = " ".join(section.split())
+                    assert f"Numbered items only, under {limit} bytes" in section_flat, where
+                    assert "put that path in your status line's `orch=`" in section_flat, where
+                    assert "at `orch=-`, or off `status=OK`, nobody opens it" in section_flat, where
+                if hands:
+                    assert "`commit` is the commit you made, or `-`." in flat, where
+                if role_id == "designer":
+                    assert "Outside triage `orch` is `-`: the orchestrator opens nothing you write there." in flat
+                    assert "you write there.On" not in body, where
+                    assert "`for-orchestrator-dispositions-triage-<K>.md`" in flat, where
+                    assert "is not yours to clear: name the file and the action, and escalate" in flat, where
+                    assert (
+                        "A ruling that something be done names who does it — the agent the next launch brings"
+                        " back, a delta's round, the orchestrator by instruction."
+                    ) in flat, where
+                    assert "is a user-judgement call: name the file" not in flat, where
+                if role_id == "forester":
+                    assert ("No code, no commits, no designs." in flat) == (not author), where
+                    if author:
+                        assert flat.count("target instructions path") == 5, where
+                    else:
+                        assert "target instructions path" not in flat, where
+                        assert NON_AUTHOR_PARAGRAPH in flat, where
+                if role_id == "user-proxy":
+                    assert "change nothing else: no code, no commit" not in flat, where
+                    assert "Writes documents and fixes repository state; no code." in build.by_id[
+                        role_id
+                    ].frontmatter["description"], where
+                    assert "the instructions target, and \"direct stop\" where no forester gate stands" in flat
+                    assert "as instructions to whoever acts next" not in flat, where
+                if author:
+                    assert NON_AUTHOR_PARAGRAPH not in flat, where
+    assert seen == {"designer", "forester", "user-proxy"}, seen
+
+
+def test_orchestrator_reads_instructions_written_for_it(builds):
+    """The cycle orchestrator opens the one file an author names in `orch=`,
+    within the same byte limit the authors are given, and nothing else.
+    """
+    limit = _instructions_limit()
+    for stem in REVIEW_CHAIN_STEMS + [PROJECT_STEM, PROJECT_AUTO_STEM, BURNDOWN_STEM, BURNDOWN_AUTO_STEM]:
+        build = builds[stem]
+        decide = "forester" in build.by_id and _decide(build.variant)
+        proxy = "user-proxy" in build.by_id
+        stack = _is_stack(build)
+        description = build.by_id["orchestrator"].frontmatter["description"]
+        assert "Reads no artifact but instructions written for it." in description, stem
+        for name, body in build.bodies("orchestrator"):
+            where = f"{stem}/{name}"
+            flat = " ".join(body.split())
+            section = _section(body, "### Instructions for you")
+            assert f"`wc -c < <path>` prints at most {limit} → read it, once." in section, where
+            assert "the target you handed, or the one a parent's fixed words name" in section, where
+            assert "route the reply as that role's `ESCALATE`, the instructions path added" in section, where
+            assert ("`attended` or `afk`" in section) == proxy, where
+            assert "**`orch=`.** A launch of the designer in triage" in flat, where
+            assert "target `for-orchestrator-<basename of its first target>`" in flat, where
+            assert "From any other role, or with a status other than `OK`, the key is ignored." in flat, where
+            assert ("the designer in triage, the forester" in flat) == decide, where
+            designer_row = "| designer, triage | `resume` · `delta` | — | `orch=`"
+            assert designer_row in flat, where
+            if "forester" in build.by_id:
+                assert ("`adopt` · `restore` in repo, + commit | — | `orch=` |" in flat) == decide, where
+            assert ("| user-proxy | `answered`, + commit | — | `orch=` |" in flat) == proxy, where
+            head_check = " ".join(_section(body, "### HEAD check").split())
+            assert "From a role whose table row has no `+ commit` → **Repo anomaly** first." in head_check, where
+            assert "with one exception, instructions written for you (**Instructions for you**)" in flat, where
+            assert "- Read an artifact other than instructions for you, or ask a subagent what it found." in flat
+            directives = _section(body, "## User directives")
+            assert "One exception, an agent's and never the user's: instructions written for you" in directives
+            naming = " ".join(_raw_section(body, "## Artifacts and their names").split())
+            assert (
+                "`for-orchestrator-<basename of the launch's first target>`, beside that target — the one"
+                " artifact the orchestrator reads; `stop-facts-<K>.md` (**A stop no section names**)."
+            ) in naming, where
+            for phrase in REMOVED_READ_NOTHING:
+                assert phrase not in flat, f"{where}: {phrase}"
+            assert "You never read `out`; you pass it on." in flat, where
+            if decide:
+                gate = _section(body, "### Forester gate")
+                assert "it reads documents, not code" not in gate, where
+                assert "− round base and HEAD" not in gate, where
+                if proxy:
+                    stop = _section(body, "### Stop proxy")
+                    assert "it reads documents, not code" not in stop, where
+                    assert "− round base and HEAD" not in stop, where
+                    assert "`orch=` → **Instructions for you**" in stop, where
+            elif "forester" in build.by_id:
+                gate = _section(body, "### Forester gate")
+                assert "it reads documents, not code" in gate, where
+                assert ("− round base and HEAD" in gate) == stack, where
+
+
+def test_every_other_driven_role_is_told_the_orchestrator_opens_nothing(builds):
+    """Every one-shot role under a driver that is not an author learns that
+    its escalation must name a workflow move; no role is told the line's
+    reader opens nothing, and no role writes for whoever acts next.
+    """
+    for stem, build in builds.items():
+        driven = any(role_id in build.by_id for role_id in DRIVER_ROLES)
+        for role in build.roles:
+            for name, body in build.bodies(role.id):
+                where = f"{stem}/{name}"
+                flat = " ".join(body.split())
+                assert "routes on it and opens nothing" not in flat, where
+                assert "as instructions to whoever acts next" not in flat, where
+                one_shot = "One-shot, single pass." in flat
+                expected = driven and one_shot and not _author(build, role.id)
+                assert (NON_AUTHOR_PARAGRAPH in flat) == expected, where
+    for stem in (FREEFORM_STEM, CYCLE_RETRO_STEM):
+        for name, body in _all_bodies({stem: builds[stem]}):
+            assert NON_AUTHOR_PARAGRAPH not in " ".join(body.split()), name
+
+
+def test_orchestrator_routes_a_stop_no_section_names(builds):
+    """A stop the definition does not name is an `ESCALATE` with its facts
+    written down: triaged after the freeze, the user's before it; the
+    orchestrator never clears a tree an agent left or improvises a stop.
+    """
+    for stem in REVIEW_CHAIN_STEMS + [PROJECT_STEM, PROJECT_AUTO_STEM, BURNDOWN_STEM, BURNDOWN_AUTO_STEM]:
+        build = builds[stem]
+        for name, body in build.bodies("orchestrator"):
+            where = f"{stem}/{name}"
+            flat = " ".join(body.split())
+            triage = _section(body, "### Triage — every post-freeze stop")
+            for phrase in (
+                "**A stop no section names.** You end a turn for the user only at a stop this definition names.",
+                "is an `ESCALATE` no agent wrote: `K` += 1; the commands you ran and their output, verbatim,"
+                " to `stop-facts-<K>.md`.",
+                # A second unnamed stop before the resumed step completes is not triaged again.
+                "After the freeze → **Triage** with it as the triggering document; its `resume` → the step you"
+                " were at, again. Before the freeze, or another such stop before that step completes → STOP,"
+                " `status=ESCALATE`, `out` that file.",
+            ):
+                assert phrase in triage, f"{where}: {phrase}"
+            assert "Four write exceptions" in flat, where
+            assert (
+                "git or command output you ran, copied unchanged into `commit-failure-<K>.md` (**Commit"
+                " failure**) or `stop-facts-<K>.md` (**Triage**)"
+            ) in flat, where
+            assert (
+                "- Stash, unstage, commit or discard a change an agent left in a tree but as a step here says,"
+                " or end a turn for the user at a stop no section names."
+            ) in flat, where
+            assert "a commit failure, a stop no section names. `result=-`" in reply_section(flat), where
+
+
+FIXED_WORDS_FIRST = (
+    '"The user proxy answered this stop on the user\'s behalf; its answer is at <path>. Act on it as'
+    " the user's answer to this stop and attribute it to the user proxy.\"`"
+)
+FIXED_WORDS_SECOND = (
+    '"The user proxy answered this stop on the user\'s behalf; its answer is at <path>, and its instructions'
+    " for you are at <instructions path>. Carry them out and attribute them to the user proxy.\"`"
+)
+
+
+def test_project_driver_reads_instructions_from_its_user_proxy(builds):
+    """With a user proxy the project orchestrator opens the one instructions
+    file its proxy names off `build`, within the authors' byte limit, and at
+    `build` hands it to the cycle orchestrator in the second fixed-word form;
+    without one it reads its record and only it.
+    """
+    limit = _instructions_limit()
+    seen = set()
+    for stem in PROJECT_EMBEDS:
+        build = builds[stem]
+        proxy = "user-proxy" in build.by_id
+        seen.add(proxy)
+        description = build.by_id["project-orchestrator"].frontmatter["description"]
+        assert ("Reads no artifact but its own record and instructions written for it." in description) == proxy
+        assert ("Reads no artifact but its own record." in description) == (not proxy), stem
+        for name, body in build.bodies("project-orchestrator"):
+            where = f"{stem}/{name}"
+            flat = " ".join(body.split())
+            directives = _section(body, "## User directives")
+            exceptions = (
+                "with one exception, instructions written for you (**Stop proxy**)",
+                "One artifact you read: instructions written for you (**Stop proxy**).",
+            )
+            for phrase in exceptions:
+                assert (phrase in flat) == proxy, f"{where}: {phrase}"
+            assert ("One exception, an agent's and never the user's" in directives) == proxy, where
+            assert ("`driver-record.md`, and only it." in flat) == (not proxy), where
+            if not proxy:
+                assert "for-orchestrator-" not in flat, where
+                continue
+            assert "You still read nothing: you launch one more agent" not in flat, where
+            stop = _section(body, "### Stop proxy")
+            for phrase in (
+                "**Instructions.** The launch also carries the target"
+                " `<project dir>/for-orchestrator-stop-answer-c<C>-<n>.md` and names its reader: at `build`,"
+                " the stopped orchestrator; at every other step, you.",
+                f"`wc -c < <path>` prints at most {limit} → read it once",
+                "`orch=-` → nothing to read.",
+                "`orch=<that path>` on a `status=OK` line at any step but `build` → the one artifact you read",
+                "Any other path, a longer file, an item you cannot carry out, or at `build` that path beside a"
+                " table word → the stop passed up, as above.",
+                "at `build` when the reply carries `orch=` naming that target",
+                FIXED_WORDS_FIRST,
+                FIXED_WORDS_SECOND,
+                "you open neither file.",
+            ):
+                assert phrase in stop, f"{where}: {phrase}"
+            assert "on an `answered` line" not in stop, where
+    assert seen == {True, False}, seen
+
+
+def test_burndown_driver_puts_unit_stops_to_the_user_proxy(builds):
+    """In the burndown variant with a user proxy, a unit's `ESCALATE` and the
+    `incomplete` close meet the proxy first, under the per-unit cap, and its
+    answer reaches the unit's orchestrator in the project driver's fixed
+    words; without a user proxy nothing of it renders.
+    """
+    seen = set()
+    for stem in (BURNDOWN_STEM, BURNDOWN_AUTO_STEM):
+        build = builds[stem]
+        proxy = "user-proxy" in build.by_id
+        seen.add(proxy)
+        for name, body in build.bodies("burndown-orchestrator"):
+            where = f"{stem}/{name}"
+            flat = " ".join(body.split())
+            if not proxy:
+                for phrase in ("Stop proxy", "user proxy", "stop-answer", "for-orchestrator-"):
+                    assert phrase not in flat, f"{where}: {phrase}"
+                assert "You construct no path yourself, and track no ordinal. The ADR" in flat, where
+                assert "| HEAD: after every orchestrator reply |" in flat, where
+                continue
+            assert "| HEAD: after every orchestrator reply and user proxy launch |" in flat, where
+            cap = build.variant.vars["user_proxy_stops_per_cycle"]
+            stop = _section(body, "### Stop proxy")
+            for phrase in (
+                f"At the two stops below, while `P` is under {cap}, the user proxy answers first",
+                "+ every stop answer path of the unit, + target `<ADR dir>/stop-answer-u<n>.md`, `n` one more"
+                " than **proxy launches**. At `unit` also: + the repo as the scope, whether it has shipped not"
+                " known, + target `<ADR dir>/for-orchestrator-stop-answer-u<n>.md`, its reader the stopped"
+                " orchestrator. A cut-off launch → **Cut-off launch**. Then HEAD again. Route on `result`:",
+                "- a word the table lists, at `orch=-` → `P` += 1; that stop's route for the word.",
+                "`answered` at `unit` → `P` += 1; `ccc resume <session id> " + FIXED_WORDS_FIRST,
+                FIXED_WORDS_SECOND,
+                "you open neither file. HEAD again; route by step 4.",
+                "| unit | 4, orchestrator `ESCALATE` or missing line | skip |",
+                "| incomplete | 4, `attempt-close` printed `incomplete` | skip |",
+                "`answered` at `incomplete` resumes nobody: routed as anything else.",
+                "the orchestrator's `gate`, an unrecovered launch, every tool failure, the select stops",
+            ):
+                assert phrase in stop, f"{where}: {phrase}"
+            assert "`incomplete` → **Stop proxy** (`incomplete`); its stop: STOP" in flat, where
+            assert flat.count("**Stop proxy** (`unit`); its stop: STOP") == 2, where
+            # The scope and the instructions target are the `unit` stop's alone.
+            launch = " ".join(stop.split())[: " ".join(stop.split()).index("At `unit` also:")]
+            for phrase in ("the repo as the scope", "for-orchestrator-"):
+                assert phrase not in launch, f"{where}: {phrase}"
+            assert (
+                "track no ordinal — with one exception, the user proxy's two targets in a unit's ADR dir"
+                " and the count behind their `n` (**Stop proxy**)."
+            ) in flat, where
+            for row in ("| **P** | 0 |", "| **proxy launches** | 0 |", "| **stop answers** | none |"):
+                assert row in flat, f"{where}: {row}"
+            assert '"stops the user proxy took in your name"' in flat, where
+            assert "or, at **Stop proxy**, its fixed resume words." in flat, where
+            assert "— or first to the user proxy (**Stop proxy**) —" in flat, where
+    assert seen == {True, False}, seen
+
+
+def test_parent_drivers_send_one_set_of_fixed_words(builds):
+    """The project and burndown drivers resume a stopped orchestrator with
+    the same two fixed-word forms, and the cycle orchestrator recognises
+    their shared opening.
+    """
+    sentence = re.compile(r'"(The user proxy answered this stop[^"]*)"')
+    forms = {}
+    for stem, role_id in ((PROJECT_AUTO_STEM, "project-orchestrator"), (BURNDOWN_AUTO_STEM, "burndown-orchestrator")):
+        for name, body in builds[stem].bodies(role_id):
+            stop = " ".join(_section(body, "### Stop proxy").split())
+            forms[f"{stem}/{name}"] = set(sentence.findall(stop))
+    assert len(forms) >= 2, forms
+    driver_forms = next(iter(forms.values()))
+    assert len(driver_forms) == 2, driver_forms
+    for where, found in forms.items():
+        assert found == driver_forms, f"{where}: {found} != {driver_forms}"
+    assert {f'"{form}"`' for form in driver_forms} == {FIXED_WORDS_FIRST, FIXED_WORDS_SECOND}
+    quoted = re.compile(r'"([^"…]*) …"')
+    for stem in (PROJECT_AUTO_STEM, BURNDOWN_AUTO_STEM):
+        for _name, body in builds[stem].bodies("orchestrator"):
+            stop = " ".join(_section(body, "### Stop proxy").split())
+            opening = [q for q in quoted.findall(stop) if q.startswith("The user proxy answered")]
+            assert len(opening) == 1, (stem, opening)
+            for form in driver_forms:
+                assert form.startswith(opening[0]), (stem, opening[0], form)

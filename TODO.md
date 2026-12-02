@@ -213,6 +213,43 @@ elsewhere, in the older paragraphs of the forester template, each of which
 records a rule an earlier incident added — so the pass has to weigh those
 rules, and say which still earn their words, not just trim prose.
 
+A later change added **Instructions for the orchestrator** and
+**Repository state is yours to fix** to the same renderings, about 1,400
+bytes each, under its own allowance. The pass weighs them with the rest;
+its target is the "before" sizes above plus both of those sections.
+
+## `project-burndown-auto-driver-checks-reach-the-user`
+
+In `project-burndown-auto` the user proxy stands at the cycles' stops, at
+a build's `ESCALATE` and at the stops of the project driver's own agents,
+but the driver's own checks between cycles still reach the user with no
+proxy: its HEAD, tree and ref checks (`project-orchestrator.md.j2`). An
+unattended project that finds a leftover file, or a repository off its
+recorded commit or branch, between cycles halts until the user returns.
+The work is a step in the project's stop table whose answer re-runs the
+failed check after the user proxy has repaired the repository, with the
+scope handed to that launch, and each check's repair weighed against
+**Destructive git** and against the rule that between cycles the user
+owns the repositories: which repairs a proxy may make there, and which
+stay the user's.
+
+## `quality-instructions-reader-rule-copied-per-driver`
+
+Two drivers read a `for-orchestrator-…` instructions file, and each states
+the reader's side of it in its own prose: the cycle orchestrator's
+**Instructions for you** (`orchestrator.md.j2`) and the project
+orchestrator's **Instructions.** paragraph under **Stop proxy**
+(`project-orchestrator.md.j2`). Only the byte limit is shared, from
+`partials/orchestrator-instructions.md.j2`, where the author's side lives
+in one macro. The two texts differ on purpose today: the cycle orchestrator
+has its own "Never on an item" list and reports one line per item, the
+project orchestrator excludes what its "Never put to the user proxy" list
+keeps the user's and passes a failure up as its stop. Putting the reader
+contract in one place beside `instructing` means deciding which of those
+differences the format should keep, and which every reader shares — the
+size check, the read-once rule, the moves an item may be, the order
+against `result`, the failure route.
+
 ## `retro-spend-outside-cycles`
 
 The cycle cost retrospective covers one review-chain cycle: an
@@ -266,6 +303,15 @@ reviewer and the judge each hold, which would need an exception for
 these files in all three. Code site: the **user notes** term in
 `templates/roles/scope-planner.md.j2`.
 
+## `squash-has-no-tree-check`
+
+The orchestrator squashes with a soft reset and a commit, so a change an
+agent left staged rides into the squash, and nothing checks the tree
+first. A stop for it exists only when the orchestrator happens to notice
+(**A stop no section names**). A defined check before every squash, what
+the stack shapes do in its place, and who clears a dirty tree it finds
+are the design.
+
 ## `stack-sweep-commit-is-not-a-fixup`
 
 In the stack chains the comment sweep commits with an imperative subject, so
@@ -282,14 +328,16 @@ comment-rewriter, the pr-assembler and the prepass reviewer that shape.
 
 ## `todo-burndown-auto-driver-stops-reach-the-user`
 
-In `todo-burndown-auto` the units run with the user proxy at the embedded
-chain's stops, but the burndown driver's own stops still go straight to the
-user: the triage forester's `ESCALATE` at selection and at a follow-up, and
-the `incomplete` close (`burndown-orchestrator.md.j2`). The driver also has
-no `attended` word of its own, so a unit can be made attended only at one of
-its relayed stops. Giving the driver the user proxy means a reply table per
-stop and a decision on whether a user proxy may skip a unit or retry an
-incomplete close on the user's behalf.
+In `todo-burndown-auto` the user proxy stands at the units' stops and at
+two of the burndown driver's own, a unit's `ESCALATE` and the
+`incomplete` close. The driver's other stops still go straight to the
+user: the triage forester's `ESCALATE` at selection and at a follow-up
+(`burndown-orchestrator.md.j2`). The driver also
+has no `attended` word of its own, so a unit can be made attended only
+at one of its relayed stops. Giving the driver the user proxy at
+selection means a place for a stop answer when no unit's ADR dir is
+open, and a decision on whether a user proxy may end or redirect a
+selection on the user's behalf.
 
 ## `triage-commands-read-past-lint-errors`
 

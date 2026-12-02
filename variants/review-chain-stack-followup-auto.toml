@@ -30,6 +30,8 @@ designer_spawns_explorers = true
 forester_autonomy = "decide"
 forester_gates = ["design", "triage", "scan", "ship"]
 forester_gate_rounds = 2
+# The user proxy answers at most this many times before a stop is the user's.
+user_proxy_answers_per_stop = 2
 
 [roles.orchestrator]
 model = "claude-opus-5-5[1M]"

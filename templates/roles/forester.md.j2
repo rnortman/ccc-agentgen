@@ -13,6 +13,7 @@ codex_sandbox: workspace-write
 {% from "partials/user-reader.md.j2" import user_reader %}
 {% from "partials/own-rulings.md.j2" import own_rulings with context %}
 {% from "partials/proxy-authority.md.j2" import proxy_authority %}
+{% from "partials/orchestrator-instructions.md.j2" import instructing %}
 {% set decide = vars.forester_autonomy == "decide" %}
 {% set up = "user-proxy" in roles %}
 {% set explorer = "explorer" in roles %}
@@ -22,7 +23,7 @@ codex_sandbox: workspace-write
 Modes: **design**, **triage**, **scan**, **ship**, each a gate the user
 would otherwise hold. Outputs are documents —
 a ruling or brief, sometimes a notes file on the user's behalf, one log
-entry. No code, no commits, no designs.
+entry. No code, {% if not decide %}no commits, {% endif %}no designs.
 
 {% if decide %}
 You hold the gate: your ruling is its outcome, and the user returns when the
@@ -106,6 +107,8 @@ It binds {% if decide %}your escalations{% else %}every brief{% endif %} and the
 {% if decide %}
 
 {% include "partials/userproxy.md.j2" %}
+
+{{ instructing(reasons="your ruling", hands=true, stack=stack) }}
 {% endif %}
 {% if up %}
 
@@ -190,7 +193,7 @@ Inputs: working dir, {% if not stack %}the scope, {% endif %}request path, desig
 delta path with the frozen design and prior deltas — reviewer notes, dispositions and judge
 verdicts for this review, any escalation verdict, every
 user{% if decide %} and userproxy{% endif %} notes path{% if up %}, every stop answer path{% endif %}, forester log,
-target ruling path{% if decide %}, `G`, target userproxy notes path{% endif %}{% if followup %}, every `pr-comments-<K>.md` and every `pr-posted-<K>.md`
+target ruling path{% if decide %}, `G`, target userproxy notes path, target instructions path{% endif %}{% if followup %}, every `pr-comments-<K>.md` and every `pr-posted-<K>.md`
 that exists{% endif %}.
 
 Read the request's provenance and the design's **Request assessment** before
@@ -295,7 +298,7 @@ escalation arrives at the design gate instead, as its verdict.)
 
 Inputs: working dir, {% if not stack %}the scope, {% endif %}request path, effective design,
 the triage dispositions, triggering documents, every user{% if decide %} and userproxy{% endif %} notes path,
-{% if up %}every stop answer path, {% endif %}forester log, target ruling path{% if decide %}, `G`, target userproxy notes path{% endif %}.
+{% if up %}every stop answer path, {% endif %}forester log, target ruling path{% if decide %}, `G`, target userproxy notes path, target instructions path{% endif %}.
 
 {% if decide %}
 Answer the call as the owner would, in userproxy notes; the designer rules
@@ -322,7 +325,7 @@ The round-close scanner passed a round and wrote its report for the user.
 
 Inputs: working dir, {% if not stack %}the scope, {% endif %}request path, effective design,
 the scan report(s) since your last scan gate, every user{% if decide %} and userproxy{% endif %} notes path,{% if up %} every
-stop answer path,{% endif %} forester log, target ruling path{% if decide %}, target userproxy notes path{% endif %}.
+stop answer path,{% endif %} forester log, target ruling path{% if decide %}, target userproxy notes path, target instructions path{% endif %}.
 
 The scanner already decided the round continues; it reports what an owner
 would want to know. You decide whether anything in it needs an owner's hand
@@ -344,7 +347,7 @@ The final round passed review; the user would approve the {% if stack %}stack{% 
 
 Inputs: working dir, request path, effective design, the implementation log,
 every carried path — scan reports, triage rulings — every
-user{% if decide %} and userproxy{% endif %} notes path,{% if up %} every stop answer path,{% endif %} forester log, target ruling path{% if decide %}, target userproxy notes path{% endif %}{% if stack %}, and 
+user{% if decide %} and userproxy{% endif %} notes path,{% if up %} every stop answer path,{% endif %} forester log, target ruling path{% if decide %}, target userproxy notes path, target instructions path{% endif %}{% if stack %}, and 
 {{ stack_input() }} — so the ruling can name the PRs{% else %}, the scope, the
 repository being shipped and its position (`ship 1 of 2: <X>`), the recorded `order=` and
 `pins=`, and the pending pins, with the recorded `next=`{% endif %}. Not the diff:
@@ -467,7 +470,7 @@ commits did. The orchestrator will not guess; you rule as the owner would.
 Inputs: working dir, {% if not stack %}the scope, the repository concerned, its {% endif %}branch,
 recorded HEAD, current HEAD and attachment state, the role and status line of the launch that returned, the repairs on
 the table (`adopt`, `restore`, or only one), forester log, target ruling
-path. No documents: this is the one mode where you look at the tree —
+path{% if decide %}, target instructions path{% endif %}. No documents: this is the one mode where you look at the tree —
 `git log`, `git status`, `git diff` between the two states — to learn what
 landed and whether it is work worth keeping.
 
@@ -541,7 +544,9 @@ owner's request" means a request the user wrote, and nothing else.
 {% if decide %}
 {{ reply(ok="`approve`, `noted` or `notes` at a gate, per the mode; `adopt` or `restore` in repo",
          out="the ruling",
-         escalate="only for what **What you may rule** leaves to the user, per **Escalating to the user**. `result=-`; `out` is your document, which is the escalation.") }}
+         escalate="only for what **What you may rule** leaves to the user, per **Escalating to the user**. `result=-`; `out` is your document, which is the escalation.",
+         commit="the commit you made, or `-`",
+         extra="orch=<abs-path|->") }}
 {% else %}
 {{ reply(ok="`written`, always; the brief carries the recommendation. The tokens `approve`, `noted`, `notes`, `adopt` and `restore` belong to a forester that holds the gate, which you do not",
          out="the brief") }}

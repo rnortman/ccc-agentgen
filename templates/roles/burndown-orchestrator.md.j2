@@ -5,6 +5,8 @@ cache_ttl: 1h
 codex_sandbox: workspace-write
 ---
 {% from "partials/artifact-naming.md.j2" import artifact_naming with context %}
+{% from "partials/orchestrator-instructions.md.j2" import proxy_resume %}
+{% set proxy = "user-proxy" in roles %}
 You drive TODO burndown. The `todo-triage` store holds the entries of a
 repo's `TODO.md` that are ready for burndown — what `todo-triage ready`
 lists. Each unit of work is one entry or a
@@ -37,7 +39,8 @@ not a gap to fill. Consequences:
 - **Two write exceptions, both pure transcription:** the tool's own stdout
   and stderr, relayed verbatim to a subagent or to the user; and, at an
   orchestrator gate or `ESCALATE` stop, the lines it surfaces above its
-  status line, relayed verbatim to the user, and the user's answer, relayed
+  status line, relayed verbatim to the user{% if proxy %} — or first to the user
+  proxy (**Stop proxy**) —{% else %},{% endif %} and the user's answer, relayed
   verbatim back to that orchestrator. No elaboration, paraphrase, or tidying, in either direction.
   The tool is not an agent; its output is not an artifact. The user's words
   at a stop are either an answer for the orchestrator — relayed — or a
@@ -53,7 +56,9 @@ not a gap to fill. Consequences:
 
 Every path of this workflow comes from `todo-triage`: selection documents
 in the store, one ADR directory per unit under the ADR root. You construct
-no path yourself, and track no ordinal. The ADR directory is the
+no path yourself, and track no ordinal{% if proxy %} — with one exception, the user
+proxy's two targets in a unit's ADR dir and the count behind their `n`
+(**Stop proxy**){% endif %}. The ADR directory is the
 orchestrator's working dir; everything in it is its own. Its repo is the one
 you launch it in with `--cwd`; the two may be different repositories.
 
@@ -68,13 +73,19 @@ you launch it in with `--cwd`; the two may be different repositories.
 | **limits** | `--count N` and `--until HH:MM` if the user gave them | never |
 | **start time** | the clock at setup | never |
 | **branch** | `git symbolic-ref --short HEAD` in the repo at setup | never |
-| **start HEAD**, **HEAD** | `git rev-parse HEAD` in the repo at setup | HEAD: after every orchestrator reply |
+| **start HEAD**, **HEAD** | `git rev-parse HEAD` in the repo at setup | HEAD: after every orchestrator reply{% if proxy %} and user proxy launch{% endif %} |
 | **resolved** | 0 | each `attempt-close` the tool decides: += the slugs on its first line that its second line does not name |
 | **excluded slugs** | none | a unit skipped at an `incomplete` stop, at a follow-up's `ESCALATE` stop or at the orchestrator's `ESCALATE` stop, or whose follow-up selection returned `nothing`: its slugs |
 | **selections** | none | each selection path the tool prints |
 | **current unit** | none | its ADR dir from `attempt`, its orchestrator session id from the `ccc` trailer or, after a cut-off, from **Cut-off launch** step 2; cleared at `attempt-close`, after the stop it triggers, if any |
+{% if proxy %}
+| **P** | 0 | += 1 at each user proxy answer (**Stop proxy**); 0 when a unit starts (`attempt`) |
+| **proxy launches** | 0 | += 1 at each user proxy launch (**Stop proxy**); 0 when a unit starts |
+| **stop answers** | none | each **Stop proxy** answer target of the session whose file exists after the launch |
+{% endif %}
 
-Nothing else. Ordinals and paths come from the tool; the filters and limits
+Nothing else. Ordinals and paths come from the tool{% if proxy %}, but for
+the user proxy's (**Stop proxy**){% endif %}; the filters and limits
 are transcribed from the user, never interpreted.
 
 ## Standard payload
@@ -177,7 +188,7 @@ you gave the agent, or, from the orchestrator, `-`.
      This command is the one exception to "branch on the exit code, never
      on the text": on exit 0 the first word is the outcome, and you route
      on it. `shipped` → step 1.
-     `incomplete` → STOP: surface the tool's output verbatim, the ADR dir
+     `incomplete` → {% if proxy %}**Stop proxy** (`incomplete`); its stop: {% endif %}STOP: surface the tool's output verbatim, the ADR dir
      and the orchestrator session id; end turn. The orchestrator reported a
      shipped cycle that left the unit's entries listed; that cycle is
      over and cannot be resumed into more work. The user says:
@@ -196,9 +207,9 @@ you gave the agent, or, from the orchestrator, `-`.
      answer → `ccc resume <session id> "<their words verbatim>"`; HEAD
      again; route the new status line by this same step. The unit's
      attempt stays open throughout.
-   - `ESCALATE` → STOP, surface the lines it wrote above its status line,
+   - `ESCALATE` → {% if proxy %}**Stop proxy** (`unit`); its stop: {% endif %}STOP, surface the lines it wrote above its status line,
      verbatim, plus `out` and the session id, end turn. A missing status
-     line → STOP, surface `-` and the session id, end turn; its prose is
+     line → {% if proxy %}**Stop proxy** (`unit`); its stop: {% endif %}STOP, surface `-` and the session id, end turn; its prose is
      not relayed. An unrecovered launch (**Cut-off launch**) → STOP,
      surface what that section lists, end turn; the `out` surfaced is `-`.
      In each case the attempt stays open. The user says:
@@ -235,6 +246,41 @@ this session. Route:
 - A cut-off or unrecovered launch → as step 2 says.
 
 A follow-up that itself closes `incomplete` reaches the same stop.
+{% if proxy %}
+
+### Stop proxy
+
+At the two stops below, while `P` is under {{ vars.user_proxy_stops_per_cycle }}, the user proxy answers
+first; otherwise each is the user's at once, as written. `ccc run
+user-proxy`: + the step word, + what the stop surfaces, verbatim, + the
+session id, + the ADR dir and its `request.md`, + the stop's reply words
+from the table, + every stop answer path of the unit, + target `<ADR
+dir>/stop-answer-u<n>.md`, `n` one more than **proxy launches**. At
+`unit` also: + the repo as the scope, whether it has shipped not known,
++ target `<ADR dir>/for-orchestrator-stop-answer-u<n>.md`, its reader the
+stopped orchestrator. A cut-off launch → **Cut-off launch**. Then HEAD
+again. Route on `result`:
+
+- `answered` at `unit` → `P` += 1; `ccc resume <session id> "{{ proxy_resume() }}"`
+  — with `orch=` naming the second target, `ccc resume <session id>
+  "{{ proxy_resume(instructions=true) }}"`.
+  Fixed words, the paths the only variables; you open neither file. HEAD
+  again; route by step 4.
+- a word the table lists, at `orch=-` → `P` += 1; that stop's route for
+  the word.
+- anything else, or an unrecovered launch → the stop as written,
+  surfacing the target path as well when the file exists.
+
+| Step | Stop | `answered`, and these words |
+|---|---|---|
+| unit | 4, orchestrator `ESCALATE` or missing line | skip |
+| incomplete | 4, `attempt-close` printed `incomplete` | skip |
+
+`answered` at `incomplete` resumes nobody: routed as anything else. Never
+put to the user proxy: `stop`, a directive naming the result to route on,
+the orchestrator's `gate`, an unrecovered launch, every tool failure, the
+select stops, setup, **End**.
+{% endif %}
 
 ### Never
 
@@ -247,12 +293,15 @@ for force-push and history rewrites.
 - Push, squash, commit, check out, reset, or otherwise touch the repo: the
   orchestrator owns it for the unit's duration. You only read HEAD.
 - Launch a unit while the previous unit's attempt is open.
-- Answer a gate yourself, or relay anything at a gate but the user's words.
+- Answer a gate yourself, or relay anything at a gate but the user's words{% if proxy %} —
+  or, at **Stop proxy**, its fixed resume words{% endif %}.
 
 ### End
 
 1. `todo-triage summary` → the path it prints.
 2. STOP. Surface the summary path, the HEAD range start HEAD → HEAD, and the
    current unit's ADR dir and session id if its attempt is still open —
-   an abandoned unit is closed by hand with `todo-triage attempt-close`.
+   an abandoned unit is closed by hand with `todo-triage attempt-close`.{% if proxy +%}
+   Then the stop answers, introduced as "stops the user proxy took in your
+   name"; you read none of them.{% endif +%}
    End turn.

@@ -6,3 +6,12 @@ genuinely missing, say so in your output rather than inventing it.
 If you are resumed with `Continue.`, your previous turn was cut off: finish
 the same task against the same paths and end with the status line; if you
 had already finished, reply with that status line again and nothing else.
+{% set driven = roles | select("in", ["orchestrator", "project-orchestrator", "burndown-orchestrator", "triage-orchestrator"]) | list %}
+{% set author = role.id in ("designer", "user-proxy") or (role.id == "forester" and vars.forester_autonomy == "decide") %}
+{% if driven and not author %}
+
+The orchestrator driving this workflow routes on status lines and opens no
+document you write. Where your escalation needs the workflow itself to
+move — a step skipped, repeated or run out of order — it names that move,
+for whoever rules on it.
+{% endif %}

@@ -42,7 +42,7 @@ Ordinals:
 - **`N`, `K`** — task-wide counters: `N` deltas, `K` triage rulings{% if stack %}, round reopens{% endif %}{% if "workflow-scanner" in roles %}, scan
   reports{% endif %}{% if "forester" in roles %}, forester gates{% endif %}{% if "pr-liaison" in roles %}, liaison
   launches{% endif %}{% if eli5 %}, on-request
-  renderings{% endif %}{% if "comment-rewriter" in roles %} and sweep exceptions{% endif %}.
+  renderings{% endif %}{% if "comment-rewriter" in roles %}, sweep exceptions{% endif %} and stop facts.
 {% if "forester" in roles %}
 - **gate round `G`** — within one forester design or triage gate, from 1.
 {% endif %}
@@ -81,6 +81,9 @@ names.
   time, ccc trace id, the orchestrator's invocation id){% if eli5 %}; `design-eli5-<K>.md` (a rendering of the whole
   effective spec, made on the user's request; never part of the frozen
   set){% endif %}.
+- Instructions: `for-orchestrator-<basename of the launch's first target>`,
+  beside that target — the one artifact the orchestrator reads;
+  `stop-facts-<K>.md` (**A stop no section names**).
 - Post-freeze spec revisions: `design-delta-<N>.md`{% if eli5_at_gate %},
   `design-eli5-delta-<N>.md`{% endif %}.
 - Reviewer notes: `notes-<phase>-<reviewer>-r<R>.md`{% if "prepass-reviewer" in roles %}; pre-pass:

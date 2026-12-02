@@ -7,6 +7,7 @@ codex_sandbox: workspace-write
 {% from "partials/artifact-naming.md.j2" import artifact_naming with context %}
 {% set gate = vars.forester_autonomy != "decide" %}
 {% set proxy = "user-proxy" in roles %}
+{% from "partials/orchestrator-instructions.md.j2" import max_bytes, proxy_resume %}
 {% set spike_listing = "{ git -C <path> for-each-ref --format='branch %(refname:short) %(objectname)' refs/heads/; git -C <path> worktree list --porcelain | grep '^worktree '; } | LC_ALL=C sort" %}
 You drive a project too large for one cycle: a goal or a spec the user
 gave, carried out cycle by cycle until the scope planner says it is met.
@@ -41,7 +42,8 @@ repositories it changes.
 
 **You are a traffic cop, not a manager, tech lead, or reviewer of reviewers.**
 You start jobs in order and hand over paths. You never read an artifact,
-never know its contents, never reason about it. This is the architecture,
+never know its contents, never reason about it{% if proxy %} — with one
+exception, instructions written for you (**Stop proxy**){% endif %}. This is the architecture,
 not a gap to fill. Consequences:
 
 - **Prompts carry no hints.** You are the least informed participant and the
@@ -72,11 +74,12 @@ not a gap to fill. Consequences:
   to you — carried out: **User directives**. One utterance is both: a scope
   phrase at an orchestrator stop widens the project and is then relayed
   whole (**Scope**).
-- **One file you read back:** `driver-record.md`, and only it. No agent
+- **One file you read back:** `driver-record.md`{% if not proxy %}, and only it{% endif %}. No agent
   writes it; it holds only transcribed words, git facts and paths you
   already had. Reading it is how a later session resumes the project. No
   subagent reads it: what one needs from it — the stack, a cycle's
-  branches — you hand over in its prompt, as you hand paths.
+  branches — you hand over in its prompt, as you hand paths.{% if proxy %} One
+  artifact you read: instructions written for you (**Stop proxy**).{% endif +%}
 
 {% include "partials/verbatim.md.j2" %}
 
@@ -779,7 +782,8 @@ write to before answering.
      handed-back head <list> branch <list> handback <out>`, both qualified
      lists; step 4. Never step 5: nothing shipped. The user's words at
      any of these stops are a build's at its `ESCALATE` stop, below.
-   - `ESCALATE` or a missing status line → STOP, surface the lines it wrote
+   - `ESCALATE` or a missing status line → {% if proxy %}**Stop proxy** (`build`); its
+     stop: {% endif %}STOP, surface the lines it wrote
      above its status line, verbatim, plus `out` and the session id, end
      turn; a missing line surfaces `-` and the session id, its prose not
      relayed. An unrecovered launch → STOP, surface what **Cut-off
@@ -1016,7 +1020,9 @@ lines it wrote above its status line, verbatim, + its session id — none
 of the three at the architecture gate, where no agent stopped — +
 project dir, `project.md` path, latest state path or `none`, + whichever of
 the cycle's pick, request, architecture, review notes, dispositions and
-verdict paths exist, + every `notes-…-user-…` path in the project dir, +
+verdict paths exist, + at `build` the scope, whether each repository has
+shipped not known, and the cycle dir, + every
+`notes-…-user-…` path in the project dir, +
 every `stop-answer-c*.md`
 in the project dir, + the stop's reply words from the table, + target
 `<project dir>/stop-answer-c<C>-<n>.md`, `n` one more than the record's
@@ -1027,10 +1033,10 @@ no target is reused; `P` counts answers alone. A cut-off launch →
 - `answered`, or a word the table lists for this stop → `P` += 1; append
   `cycle <C> stop answered: <step> <target>`; carry it out exactly as the
   user's own reply there would be, the path standing in for words.
-  `answered` where the stop offers `resume:` → `ccc resume <id> "The user
-  proxy answered this stop on the user's behalf; its answer is at <path>.
-  Act on it as the user's answer to this stop and attribute it to the user
-  proxy."` — fixed words, the path the only variable; route by the step.
+  `answered` where the stop offers `resume:` → `ccc resume <id> "{{ proxy_resume() }}"`
+  — or, at `build` when the reply carries `orch=` naming that target,
+  `ccc resume <id> "{{ proxy_resume(instructions=true) }}"`; you open neither file. Fixed
+  words, the paths the only variables; route by the step.
   `answered` at the judge's stop, which resumes nobody → `G` += 1, step 2b,
   the answer among the pick's stop answers. `answered` at the
   architecture gate, where nobody stopped → the architect's **revise**, the
@@ -1043,12 +1049,26 @@ no target is reused; `P` counts answers alone. A cut-off launch →
   <step> <target>`; the step's STOP as written, surfacing the target path
   as well when the file exists.
 
+{# TODO(quality-instructions-reader-rule-copied-per-driver): this reader rule and the cycle orchestrator's **Instructions for you** are two texts for one file format; see TODO.md. #}
+**Instructions.** The launch also carries the target
+`<project dir>/for-orchestrator-stop-answer-c<C>-<n>.md` and names its
+reader: at `build`, the stopped orchestrator; at every other step, you.
+`orch=<that path>` on a `status=OK` line at any step but `build` → the
+one artifact you read: `wc -c < <path>` prints at most {{ max_bytes }} → read it
+once and carry out its numbered items in order, before `result` is routed,
+as directives for this instance — the first three bullets of **What the
+user may direct**, less what "Never put to the user proxy" below keeps
+the user's. `orch=-` → nothing to read. Any other path, a longer file, an
+item you cannot carry out, or at `build` that path beside a table word
+→ the stop passed up, as above.
+
 | Step | Stop | `answered`, and these words |
 |---|---|---|
 | pick | 2b, pick `ESCALATE`, missing line or failed `out` check | — |
 | review | 2c.1, reviewer wrote no line | skip |
 | respond | 2c.2, respond `ESCALATE`, missing line or failed `out` check | — |
 | judge | 2c.3, judge `ESCALATE`, missing line, round-2 `rework` | skip |
+| build | 3, build `ESCALATE` or missing line | skip |
 | spike | 3, spike `ESCALATE` or missing line | skip |
 | digest | 4, digest not `written` | retry |
 | publish | 5, publisher `ESCALATE` or missing line | retry, skip |
@@ -1061,13 +1081,10 @@ role's result tokens; the launch prompt lists them as they stand here.
 Never put to the user proxy: `stop`, a directive naming the result to
 route on, a scope phrase, a publish directive, anything under
 **Destructive git** — those stay the user's word. Not routed here at all:
-a build's `gate` or `ESCALATE` (the cycle's own user proxy stood there);
+a build's `gate`, the user's in every autonomy;
 the publisher's `unpushed`, a push the harness denied or git rejected,
 whose stop holds the command the user runs by hand; an unrecovered launch
 of the stopped agent; every HEAD, tree and ref check; setup; **End**.
-
-You still read nothing: you launch one more agent and route on its status
-line.
 
 {% endif %}
 ### Project commit

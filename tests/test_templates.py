@@ -51,6 +51,7 @@ ALL_VARS = {
     "forester_gate_rounds": 2,
     "cycle_target_lines": 4000,
     "user_proxy_stops_per_cycle": 3,
+    "user_proxy_answers_per_stop": 2,
     "experimenter_subagent_models": {"claude": {"default": "Opus", "mechanical": "Sonnet"}},
 }
 
@@ -436,6 +437,24 @@ def test_project_driver_reads_its_stop_cap_from_the_knob(full):
     capped = _body(render(role_ids(), user_proxy_stops_per_cycle=7), "project-orchestrator")
     assert "and `P` is below 7" in capped
     assert "and `P` is below 3" not in capped
+
+
+def test_burndown_driver_reads_its_stop_cap_from_the_knob(full):
+    """The burndown driver's per-unit cap on user proxy answers is the
+    variant's knob, not a number in the template."""
+    assert "while `P` is under 3," in _body(full, "burndown-orchestrator")
+    capped = _body(render(role_ids(), user_proxy_stops_per_cycle=6), "burndown-orchestrator")
+    assert "while `P` is under 6," in capped
+    assert "while `P` is under 3," not in capped
+
+
+def test_cycle_driver_reads_its_answer_cap_from_the_knob(full):
+    """The cycle orchestrator's per-stop cap on user proxy answers is the
+    variant's knob, not a number in the template."""
+    assert "when **proxy answers** has reached 2." in " ".join(_body(full, "orchestrator").split())
+    capped = " ".join(_body(render(role_ids(), user_proxy_answers_per_stop=5), "orchestrator").split())
+    assert "when **proxy answers** has reached 5." in capped
+    assert "when **proxy answers** has reached 2." not in capped
 
 
 def test_designer_default_and_owner_notes_render(full, advise):
