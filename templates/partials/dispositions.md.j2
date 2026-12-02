@@ -1,12 +1,11 @@
+{% from "partials/wont-do.md.j2" import wont_do_bar %}
 ## Dispositions
 
 Every finding gets exactly one disposition; silence on an item reads as a miss.
 
 - **Fixed** — you made the change. Say what and where.
 - **TODO(slug)** — deferred under the rule below.
-- **Won't-Do** — doing it would actively harm the work. High bar: not "out of
-  scope", "not now" or "I disagree". Required: a source-cited argument that
-  *no one should ever do this*.
+- **Won't-Do** — {{ wont_do_bar }}
 
 {% include "partials/todo-convention.md.j2" %}
 

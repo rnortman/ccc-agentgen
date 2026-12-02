@@ -101,16 +101,16 @@ PROJECT_PUSH_WORDING = {
 PROJECT_SEQUENCING_WORDING = (
     (
         "A refused item an agent raised is a decision and needs no entry.",
-        "A refused item an agent raised is a decision and needs no entry. In a project, work the"
-        " cycle's request names as a later cycle's is the project's sequencing, which the project"
-        " forester carries: it is not left for later and takes no entry here. An item the request"
-        ' or the design declines, redraws or leaves "if the user wants it" is a deferral all the'
+        "A refused item an agent raised is a decision and needs no entry. In a project, the rest of"
+        " the project outside the chunk this cycle's request names is what remains, which the scope"
+        " planner picks from: it is not left for later and takes no entry here. Part of the chunk"
+        ' that the design declines, redraws or leaves "if the user wants it" is a deferral all the'
         " same.",
     ),
     (
         "narrowed or left for later; any",
-        "narrowed or left for later — beyond what the request names as a later cycle's work,"
-        " which is the project's sequencing; any",
+        "narrowed or left for later — beyond the rest of the project outside this cycle's chunk;"
+        " any",
     ),
     (
         "is bound by **Whose ruling**; - the user ruled",
@@ -119,82 +119,228 @@ PROJECT_SEQUENCING_WORDING = (
         " ruled",
     ),
 )
-# In `-auto` the judge also adjudicates the plan review, a phase the plain
+# In `-auto` the judge also adjudicates the pick review, a phase the plain
 # variant's cycle gate makes the user's.
-PROJECT_PLAN_PHASE = (
-    "## Plan phase Before a project cycle runs, a plan reviewer reviews the project forester's plan "
-    "and request against the owner's own words, and the project forester responds. The findings are "
-    "about fidelity to the owner. The responder is the owner's proxy, which is also the party under "
-    "review: its Won't-Do must quote the owner's words, not restate its own plan — or, against a "
-    "finding that the owner should have been asked, cite the ruling's line under the plan's "
-    '**Rulings**, and that finding is sound only where the ruling is one only the user can make. You '
-    "check a quote against `project.md`, the spec or the user's notes on your own desk, never on the "
-    "responder's say-so. - **Fixed** is verified in the plan and the request as they now read. - "
-    "**TODO(slug)** means a tracker entry, not a comment in the tree: verify a build's request lists "
-    "it as a deliverable, or a spike's plan lists it under **Remaining** marked `owed to the "
-    "tree`, slug and entry text, and score the rubric in the plan's terms — Q1, is the item worth "
-    "doing, now or eventually, against the owner's words; Q2, is it work this cycle should not carry "
-    "— outside what the plan scopes, or a cycle of its own — rather than a place in this cycle's "
-    "request. An item the owner's words plainly want and this cycle could carry, deferred to the "
-    'tracker, is a disputed deferral. Nothing in the tree is read for a deferral here. - A request '
-    'the responder wrote — the review ran on a `done` plan, and a disposition turned it into a build '
-    "or a spike — was never reviewed: put the reviewer's questions to it yourself, against the "
-    "owner's words on your desk. Is it what the owner wanted; does it contradict the owner's "
-    'priorities or drift from them; does the cycle move toward the goal? A request that fails one '
-    "makes that disposition disputed. - A disputed item's concrete fix is bounded to the plan and the"
-    ' request: you plan no slice of your own. "The owner must say which reading" is not a dispute: '
-    'the proxy states the reading it takes and records it under **Rulings**. Dispute a reading the '
-    "owner's words contradict; escalate only where the choice is one only the user can make, as a "
-    'fundamental disagreement is escalated in any phase. ### What the proxy may rule The user chose a'
-    ' workflow that runs without them. The proxy rules in their place on anything a later cycle can '
-    'undo: which reading of an ambiguous brief holds, a product decision nobody has made, a priority,'
-    ' a design choice, a deferral. Work under git on branches nobody has merged can be undone, so '
-    "almost every decision here is the proxy's. A wrong ruling costs rework; a stop costs every hour "
-    'until the user returns. - Only the user: a thing only they hold — a repository brought into '
-    'scope, a tracker entry filed outside it, a shipped reference, access; a step that cannot be '
-    'undone from the repositories in scope and that the request did not evidently authorise; and the '
-    'case where no way forward the proxy can name is both plausibly productive and undoable. Work so '
-    'far off the rails that nothing the proxy can send back would right it is that case. What a '
-    'ruling costs is not: cost is weighed in the ruling and written in its record. - A stop answer is'
-    " the user proxy's document, written at a stop in the user's place. It settles the question it "
-    "answers for the agent that asked and the step that stopped, as the user's answer there would. To"
-    " every later reader it is a recorded ruling: cited as the user proxy's, never as the user's; "
-    "outranked by the user's own words; revisited, like any earlier ruling, on a new fact. That the "
-    'user was not asked, has not confirmed a ruling, or has not yet read where it is recorded is not '
-    "a finding and not a consequence; a ruling is at fault when the user's own words contradict it, "
-    "when it is not recorded as the proxy's, or when it is one only the user can make. A stop answer "
-    "is held to the same sentence: a plan that rests on one the user's own words contradict is a "
-    'finding against the plan. '
+PROJECT_PICK_PHASE = (
+    "## Pick phase Before a project cycle runs, a scope reviewer reviews the scope planner's pick — "
+    'the next chunk and its kind — and its request, and the planner answers each finding '
+    '**Re-picked** or **Kept**. The reviewer argued a case and the planner may argue its own: neither'
+    " wins by default. Weigh the two arguments against `project.md`, the spec it names, the user's "
+    'notes, the current architecture and the state, all on your own desk, and check what either side '
+    'claims about the code yourself. - **Re-picked** is verified in the pick and the request as they '
+    "now read. - **Kept** holds when the planner's reasons outweigh the reviewer's against those "
+    'documents. A **Kept** against a finding that the request is more than a pointer is disputed '
+    "whenever the finding is true of the text: the planner's definition decides that question, not "
+    'its judgement. Such a finding says the request holds something that definition says is never in'
+    ' one — a constraint, a non-goal, a done criterion, a design choice, a rule, a tracker entry, a '
+    'ruling, a repository list, a branch name, or a paraphrase of the user — or names a state file, '
+    'an architecture document or an earlier cycle dir by path, or carries a sentence pointing at the '
+    'latest state that departs, word for word, from this one: "The latest project state is the '
+    '`state-c<N>.md` in the project dir with the numerically highest `N` (there is none before the '
+    'first cycle is digested); its **Architecture** section names the current architecture, and its '
+    '**Cycles** block lists the earlier cycles and their documents by path." - A request the review '
+    'never saw — the '
+    'responder wrote it, turning a pick with no request into a build or a spike, or leaving a reused '
+    "cycle dir for a new one — gets the reviewer's four questions from you: is the kind right; is "
+    'this a defensible next chunk; is the request only a pointer; does a re-pick answer every user '
+    "note? A request that fails one makes that disposition disputed. - A disputed item's concrete fix"
+    ' is bounded to the pick and the request: you pick no chunk of your own. '
+)
+# In both project variants the judge adjudicates an architecture round's
+# review, a document phase with no deferrals.
+PROJECT_ARCHITECTURE_PHASE = (
+    "## Architecture phase An architect wrote the project's architecture document — the ambiguities"
+    " in the user's words it settled, each marked `Architect's choice.`, and a decomposition of what"
+    " remains — an architecture reviewer wrote findings in three lanes, `intent-`, `rules-` and"
+    " `lazy-`, and the architect answered each **Fixed** or **Won't-Do**. A document phase: ground"
+    " truth is the user's words on your desk — `project.md`, the spec it names, the user's notes —"
+    " then the code. There are no deferrals and no deferrals walk. - **Fixed** is verified in the"
+    " document as it now reads. - A **Won't-Do** that cites the user's rule against over-specifying"
+    " holds where the finding asks for a piece's internal design, a rule the user did not state, or"
+    " a cycle, order, size or priority. It fails where the finding shows a reading of the user's"
+    " words foreclosed without a marked resolution: a resolution is what the document is for. - A"
+    " disputed item's concrete fix is bounded to the document: you write no architecture of your"
+    " own. "
+)
+PROJECT_ARCHITECTURE_INPUTS = (
+    ", or, in an architecture phase, the architecture document, with `project.md`, the spec it"
+    " names, every `notes-…-user-…` file, the previous architecture, the latest state and the code"
+    " as ground truth; every reviewer notes path"
+)
+PROJECT_PLAIN_JUDGE_WORDING = (
+    (
+        "or the document for a design phase; every reviewer notes path",
+        "or the document for a design phase" + PROJECT_ARCHITECTURE_INPUTS,
+    ),
+    (
+        "Explore the code yourself to answer those questions",
+        PROJECT_ARCHITECTURE_PHASE + "Explore the code yourself to answer those questions",
+    ),
+    ("**Header** — phase, range", "**Header** — phase (`architecture` in an architecture phase), range"),
+    ("`-` in a design phase.", "`-` in a design phase or an architecture phase."),
 )
 PROJECT_JUDGE_WORDING = (
     (
         "or the document for a design phase; every reviewer notes path",
-        "or the document for a design phase, or, in a plan phase, the plan and the request (or none for a"
-        " `done` plan), with `project.md`, the spec it names, every `notes-plan-user-…` file, the latest"
-        " state and the code as ground truth, and every earlier plan of the cycle as the record a replan"
-        " answers; every reviewer notes path",
+        "or the document for a design phase, or, in a pick phase, the pick and the request (or none for"
+        " an `architecture` or `done` pick), with `project.md`, the spec it names, every"
+        " `notes-pick-user-…` file, the current architecture, the latest state and the code as ground"
+        " truth, and every earlier pick of the cycle as the record a re-pick answers"
+        + PROJECT_ARCHITECTURE_INPUTS,
     ),
     (
         "Explore the code yourself to answer those questions",
-        PROJECT_PLAN_PHASE + "Explore the code yourself to answer those questions",
+        PROJECT_PICK_PHASE + PROJECT_ARCHITECTURE_PHASE + "Explore the code yourself to answer those questions",
     ),
-    ("**Header** — phase, range", "**Header** — phase (`plan` in a plan phase), range"),
-    ("**Deferrals walk** (code phases)", "**Deferrals walk** (code and plan phases)"),
-    ("`-` in a design phase.", "`-` in a design phase or a plan phase."),
+    (
+        "**Header** — phase, range",
+        "**Header** — phase (`pick` in a pick phase, `architecture` in an architecture phase), range",
+    ),
+    ("`-` in a design phase.", "`-` in a design phase, a pick phase or an architecture phase."),
 )
+# In `-auto` the user proxy also holds the architecture gate.
+PROJECT_USER_PROXY_WORDING = (
+    (
+        "or passed up with the reason the earlier answer did not hold.",
+        "or passed up with the reason the earlier answer did not hold. ## The architecture gate At step"
+        " `architecture` nothing escalated: an architecture round's document is put to you as it would"
+        " be to the user at their gate, with its review notes, dispositions and verdict where they"
+        " exist. Read its **Resolutions** and **Open questions** first, against the user's words."
+        " Reply `go` when the next cycles can build on the document as it stands. Otherwise"
+        " `answered`: the answer is directions for the architect's revision — which resolution to take"
+        " another way, which open question to settle and how — and the architect revises against it,"
+        " citing it as yours.",
+    ),
+)
+# In both project variants a build's designer may hand its chunk back, the
+# design reviewer reviews departures from the architecture, and the chain
+# orchestrator routes the hand-back.
+PROJECT_DESIGNER_SECTION = (
+    " ## The project This cycle is one chunk of a multi-cycle project. The request names the chunk by"
+    " pointing: at `project.md`, at the project dir, and at pieces of the project's documents it"
+    " quotes. Read `project.md`, the latest state and the current architecture yourself, before"
+    " exploring, finding the last two as the request's fixed sentence says: the latest state is the"
+    " `state-c<N>.md` in the project dir with the numerically highest `N`, and its **Architecture**"
+    " section names the current architecture. The earlier cycles the state's **Cycles** block lists,"
+    " with their documents by path, are for explorers: a narrow question each, for what this design"
+    " needs. The request is the scope planner's, an agent's; `project.md` is the user's. The"
+    " architecture document is an agent's, and it does not bind the design: the user's words are \"No"
+    " architecture does not bind designers, but design reviewers see the architecture doc (and the"
+    " scope definition) and review any departures.\" Where the design departs from the architecture"
+    " document, or from the chunk the request names, the **Request assessment** names each departure"
+    " and its reason. A working dir that already holds explorations and a `handback.md` is a cycle"
+    " relaunched after a hand-back: read both, and number new explorations after the ones on disk."
+    " The request is the one the hand-back answered, unchanged; what is new is the state and the"
+    " architecture it leads to."
+)
+PROJECT_HANDBACK_SECTION = (
+    " ### The hand-back When the chunk cannot be designed well without an architecture round — the"
+    " design would have to settle how the rest of the project is cut, and settling it from inside one"
+    " chunk risks a short-sighted design that makes later cycles harder — write no design. Write"
+    " `handback.md` in the working dir instead: what the design would have had to decide that belongs"
+    " to the project's decomposition, why, and the questions an architecture round would need to"
+    " answer — questions, not answers. Reply `status=OK result=handback`, `out` the hand-back. The"
+    " cycle ends there, with nothing implemented, and the scope planner decides what follows. A"
+    " working dir that already holds a `handback.md` gets no second one: there you design, or write a"
+    " stopped design. A hand-back is not the route for a false premise or an impossible ask; the"
+    " stopped design is."
+)
+PROJECT_DESIGNER_WORDING = (
+    (
+        "Understanding the forest is what makes those calls sound.",
+        "Understanding the forest is what makes those calls sound." + PROJECT_DESIGNER_SECTION,
+    ),
+    (
+        "is itself checked before anyone acts on it.",
+        "is itself checked before anyone acts on it." + PROJECT_HANDBACK_SECTION,
+    ),
+    (
+        "`written` in draft, revise, delta and respond; in triage",
+        "`written` in draft, revise, delta and respond; `handback` in draft when you handed the chunk"
+        " back (**The hand-back**); in triage",
+    ),
+)
+PROJECT_DESIGN_REVIEWER_WORDING = (
+    (
+        "and the change input behind the delta.",
+        "and the change input behind the delta. This cycle is one chunk of a multi-cycle project. The"
+        " request points at `project.md` and the project dir, and through the project dir at the latest"
+        " state — the `state-c<N>.md` there with the numerically highest `N` — and at the current"
+        " architecture its **Architecture** section names. Read them, and map the chunk as they define"
+        " it onto the design. The architecture document is an agent's and does not bind the design; a"
+        " departure from it is reviewed under **Departures**.",
+    ),
+    (
+        "- **Internal consistency** —",
+        "- **Departures** — every place the design departs from the architecture document or from the"
+        " chunk the request names is named in the **Request assessment** with a reason. An unnamed"
+        " departure is a finding; so is a named one whose reason fails against the code or the user's"
+        " words. A reasoned departure is not a finding: the architecture document does not bind the"
+        " design. - **Internal consistency** —",
+    ),
+)
+PROJECT_HANDBACK_ROUTE = (
+    "`handback` → the designer handed the chunk back before designing it: **Return** every repository"
+    " of the scope, primary first — the cycle branch holds no commit, as **HEAD check** after the"
+    " launch shows, and a `-d` refusal stops as **Return** says; **Stop commit**; end the turn with"
+    " `status=OK result=handback out=<working dir>/handback.md`. The cycle is over; no later turn"
+    " reopens it."
+)
+PROJECT_ORCHESTRATOR_WORDING = (
+    (
+        "| designer, other modes |",
+        "| designer, draft | `written` · `handback` | — | — | | designer, other modes |",
+    ),
+    (
+        "**draft** mode. + target design path.",
+        "**draft** mode. + target design path. " + PROJECT_HANDBACK_ROUTE,
+    ),
+    (
+        "a drop (**User directives**) and the closing stop",
+        "a drop (**User directives**), the hand-back (**Design** step 1) and the closing stop",
+    ),
+    (
+        "every `ESCALATE` stop, and the shipped end",
+        "every `ESCALATE` stop, the hand-back, and the shipped end",
+    ),
+    ("(`gate`, `shipped`) or `ESCALATE`", "(`gate`, `shipped`, `handback`) or `ESCALATE`"),
+    (
+        "a pin stop awaiting a shipped reference, a change request under way.",
+        "a pin stop awaiting a shipped reference, a change request under way; `handback` when the"
+        " designer handed the chunk back and the cycle ended with nothing implemented.",
+    ),
+    (
+        "for `gate`, the primary document you surfaced.",
+        "for `gate`, the primary document you surfaced; for `handback`, `<working dir>/handback.md`.",
+    ),
+)
+PROJECT_CHAIN_WORDING = {
+    "designer": PROJECT_DESIGNER_WORDING,
+    "design-reviewer": PROJECT_DESIGN_REVIEWER_WORDING,
+}
 PROJECT_WORDING = {
-    PROJECT_STEM: {"forester": PROJECT_SEQUENCING_WORDING},
+    PROJECT_STEM: {
+        "forester": PROJECT_SEQUENCING_WORDING,
+        "judge": PROJECT_PLAIN_JUDGE_WORDING,
+        "orchestrator": PROJECT_ORCHESTRATOR_WORDING,
+        **PROJECT_CHAIN_WORDING,
+    },
     PROJECT_AUTO_STEM: {
-        "orchestrator": PROJECT_PUSH_WORDING["orchestrator"],
+        **PROJECT_CHAIN_WORDING,
+        "orchestrator": PROJECT_PUSH_WORDING["orchestrator"] + PROJECT_ORCHESTRATOR_WORDING,
         "forester": PROJECT_PUSH_WORDING["forester"] + PROJECT_SEQUENCING_WORDING,
         "judge": PROJECT_JUDGE_WORDING,
+        "user-proxy": PROJECT_USER_PROXY_WORDING,
     },
 }
-PROJECT_ROLES = {"project-orchestrator", "project-forester", "cycle-digester", "experimenter", "publisher"}
+PROJECT_ROLES = {
+    "project-orchestrator", "scope-planner", "architect", "architecture-reviewer", "cycle-digester",
+    "experimenter", "publisher",
+}
 # Per project stem, the roles it adds on top of its chain: `-auto` reviews
-# every plan before it runs, where the plain variant's user reads it at the
+# every pick before it runs, where the plain variant's user reads it at the
 # cycle gate.
-PROJECT_ADDED = {PROJECT_STEM: PROJECT_ROLES, PROJECT_AUTO_STEM: PROJECT_ROLES | {"plan-reviewer"}}
+PROJECT_ADDED = {PROJECT_STEM: PROJECT_ROLES, PROJECT_AUTO_STEM: PROJECT_ROLES | {"scope-reviewer"}}
 
 # Set where the suite runs with `ccc` available, to turn the integration test's
 # skip into a failure.
@@ -274,6 +420,8 @@ RESULTS = {
     # The implementer of a stack variant also closes a PR short of the design.
     "implementer/stack": {"done", "pr-done", "in-progress", "responded", "delta-complete", "delta-remaining"},
     "designer": {"written", "resume", "delta"},
+    # A project's build designer may hand its chunk back before designing it.
+    "designer/project": {"written", "resume", "delta", "handback"},
     "design-reviewer": {"findings", "no-findings"},
     "prepass-reviewer": {"findings", "no-findings"},
     "citizen-reviewer": {"findings", "no-findings"},
@@ -294,10 +442,12 @@ RESULTS = {
     "sketcher": {"written"},
     "contrarian": {"written"},
     "triage-forester": {"ruled", "selected", "nothing"},
-    "project-forester": {"build", "spike", "done"},
+    "scope-planner": {"build", "spike", "architecture", "done"},
     "cycle-digester": {"written"},
     "cycle-retrospective": {"written"},
-    "plan-reviewer": {"findings", "no-findings"},
+    "scope-reviewer": {"findings", "no-findings"},
+    "architect": {"written"},
+    "architecture-reviewer": {"findings", "no-findings"},
     # One token in every variant: a stop's own reply words come from the prompt.
     "user-proxy": {"answered"},
     "experimenter": {"written"},
@@ -310,6 +460,7 @@ RESULTS = {
     "code-reviewer": {"findings", "no-findings"},
     # A driver that can itself run under a parent driver.
     "orchestrator": {"shipped", "gate"},
+    "orchestrator/project": {"shipped", "gate", "handback"},
 }
 
 # Backticked words in a reply section that are grammar, not `result` tokens.
@@ -646,13 +797,13 @@ def test_forester_approval_binds_open_questions_to_defaults(builds):
 
 
 def test_proxies_own_their_rulings(builds):
-    """Both forester kinds write their own rulings as theirs and treat a
+    """The cycle forester writes its own rulings as theirs and treats a
     deferral as a need, under either autonomy.
     """
     seen = set()
     for build in builds.values():
         autonomy = build.variant.vars.get("forester_autonomy")
-        for role_id in ("forester", "project-forester"):
+        for role_id in ("forester",):
             if role_id not in build.by_id:
                 continue
             seen.add((role_id, autonomy))
@@ -668,8 +819,7 @@ def test_proxies_own_their_rulings(builds):
                     assert phrase in section, f"{where}: {phrase}"
                 adopts = "A ruling you recommend is yours until the user adopts it" in section
                 assert adopts == (autonomy != "decide"), where
-    for role_id in ("forester", "project-forester"):
-        assert (role_id, "decide") in seen and (role_id, "advise") in seen, role_id
+    assert ("forester", "decide") in seen and ("forester", "advise") in seen, seen
 
 
 def test_forester_names_no_fourth_exit(builds):
@@ -704,90 +854,105 @@ def test_forester_names_no_fourth_exit(builds):
             design = " ".join(_raw_section(body, "## Mode: design").split())
             assert '"the user may want to overrule"' in design, where
             project = "project-orchestrator" in build.variant.roles
-            carve_out = "is the project's sequencing, which the project forester carries" in design
+            carve_out = "is what remains, which the scope planner picks from" in design
             assert carve_out == project, where
-            assert ("beyond what the request names as a later cycle's work" in mode_ship) == project, where
+            assert ("beyond the rest of the project outside this cycle's chunk" in mode_ship) == project, where
             assert ("A tracker entry the request lists as a deliverable is never ruled" in mode_ship) == project, where
 
 
-def test_project_forester_scaffolding_by_autonomy(builds):
-    """The project forester knows who reads its plan, writes no section for
-    the user and carries unfiled needs as `owed to the tree`; the cycle
-    digester checks a cycle's work only after a shipped build but its
-    questions after any.
+def test_cycle_digester_scaffolding(builds):
+    """The cycle digester writes no section for the user, checks a cycle's
+    work only after a shipped build but its questions after any, and keeps
+    the open list: two fixed line forms, each line carried until a cited
+    record lets it go.
     """
-    readers = {
-        PROJECT_AUTO_STEM: "no one reads the plan before the cycle runs",
-        PROJECT_STEM: "the user reads the plan at the cycle gate",
-    }
-    for stem, reader in readers.items():
+    for stem in (PROJECT_STEM, PROJECT_AUTO_STEM):
         build = builds[stem]
-        other = readers[PROJECT_STEM if stem == PROJECT_AUTO_STEM else PROJECT_AUTO_STEM]
-        for name, body in build.bodies("project-forester"):
-            where = f"{stem}/{name}"
-            flat = " ".join(body.split())
-            scaffolding = " ".join(
-                _raw_section(body, "## The plan and the state are scaffolding").split()
-            ).lower()
-            assert reader in scaffolding, where
-            assert other not in scaffolding, where
-            assert "6. **For the user**" not in flat, where
-            assert "The cycle digester has no exit of its own" in flat, where
-            assert "writes into the state's **Owed** under `owed to the tree`" in flat, where
-            assert "`written`" not in flat, where
-            plan = " ".join(_raw_section(body, "## Mode: plan").split())
-            assert "A spike is not planned while" in plan, where
-            assert "would not build and has a tracker entry in the tree of a repository of the scope, verified read-only" in plan, where
-            assert "work the project still intends is not met by an entry" in plan, where
-            assert "`git -C <path> ls-tree HEAD todo.d/ .todo.d/`, in every repository of the scope" in plan, where
-            assert "`<stack top>`" not in flat and "<stack top>:" not in flat, where
-            assert "`- owed to the tree: <slug> — <entry text> (<where it was raised>)`" in flat, where
-            assert "the marker appears nowhere else in a plan or a state" in flat, where
-            assert "The escalating plan writes every other entry it identified" in plan, where
-            assert "Above the status line, and only then: the plan's `owed to the tree` lines" in flat, where
-            assert "For a **shipped build** only" not in flat, where
         for name, body in build.bodies("cycle-digester"):
             where = f"{stem}/{name}"
             flat = " ".join(body.split())
-            assert "6. **For the user**" not in flat, where
-            assert "6. **Declined** — a list of *decisions*" in flat, where
-            assert "its **Declined** tail into **Declined**" in flat, where
-            assert "take its `owed to the tree` lines into **Owed**" in flat, where
-            assert "and carry nothing else from it" in flat, where
-            assert (
-                "Work the cycle's request names as a later cycle's is the project's "
-                "sequencing, which the next plan carries: it is not a deferral and needs no record."
-            ) in flat, where
-            assert "is a deferral all the same, and so is later work the request does not name" in flat, where
-            assert "For a **shipped build** only" in flat, where
-            assert "a need whatever the cycle's ending" in flat, where
-            assert "`result` is `written`, always" in flat, where
-            assert "`- owed to the tree: <slug> — <entry text> (<where it was raised>)`" in flat, where
-            assert "the marker appears nowhere else in a plan or a state" in flat, where
-            assert "except the tracker entries a stopped build's request listed" in flat, where
-            assert "rulings in the user's name that deferred, dropped or narrowed something" in flat, where
-            assert "`git -C <path> ls-tree <cycle branch> todo.d/ .todo.d/`" in flat, where
-            assert "names nothing for the user to decide" in flat, where
-            assert "stays in **Owed**, verbatim, until the tree has it" in flat, where
+            for phrase in (
+                "7. **Declined** — a list of *decisions*",
+                "Project work outside the cycle's chunk is not a deferral: it is what remains, which the"
+                " scope planner works out each time, and it needs no record.",
+                'Part of the chunk itself that the design declined, narrowed or left "if the user wants'
+                ' it" is a need all the same.',
+                "For a **shipped build** only",
+                "a need whatever the cycle's ending",
+                "`result` is `written`, always",
+                "- open need: <what is needed> (<where it was raised, by path>)",
+                "- open question: <the question, and its options when the source gives them> (<where it"
+                " was raised, by path>)",
+                "The two prefixes appear nowhere else in the state",
+                "rulings in the user's name that deferred, dropped or narrowed something",
+                "`git -C <path> ls-tree <cycle branch> todo.d/ .todo.d/`",
+                "The state rules on nothing, recommends nothing and orders nothing.",
+                "**Open** lists, it does not ask",
+                "Every line of the previous state's **Open** is carried verbatim until a record exists"
+                " for it",
+                "a shipped cycle whose request quoted the line and whose ship report says it delivered",
+                "a **Resolutions** entry of the current architecture that quotes the line",
+                "You drop a line on a citation, never on your own reading that the matter is settled.",
+                "2. **Architecture** — the current architecture's path and the cycle that wrote it",
+                "every question under the architecture document's **Open questions** that has no"
+                " **Default**",
+                "For a `handed-back` build: that nothing shipped, the request's path, the cycle dir, and"
+                " the hand-back's path.",
+                "(`shipped`, `written`, `architected`, `handed-back` or `stopped`)",
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            for absent in (
+                "**For the user**",
+                "**Owed**",
+                "owed to the tree",
+                "**Rulings**",
+                "**Remaining**",
+                "project forester",
+                "tracker entry the request listed",
+                "earlier format",
+            ):
+                assert absent not in flat, f"{where}: {absent}"
+            assert "- open need: " not in _raw_section(body, "## The state"), where
 
 
-def test_project_orchestrator_end_surfaces_owed_entries(builds):
-    """The project driver's closing stop lists every tracker entry the state
-    still owes.
+def test_project_orchestrator_end_surfaces_the_open_list(builds):
+    """The project driver's closing stop prints every open-list line of the
+    latest state, by its fixed prefixes, and the latest architecture.
     """
     for stem in (PROJECT_STEM, PROJECT_AUTO_STEM):
         for name, body in builds[stem].bodies("project-orchestrator"):
             where = f"{stem}/{name}"
             end = " ".join(_raw_section(body, "### End").split())
-            assert "grep '^- owed to the tree: ' <latest state>" in end, where
+            assert "grep -E '^- open (need|question): ' <latest state>" in end, where
+            assert '"open needs and questions the project state lists"' in end, where
+            assert "the latest architecture path, when it is not `none`" in end, where
+            assert "owed to the tree" not in body, where
             boundary = " ".join(_raw_section(body, "## Information boundary").split())
-            assert "the lines the fixed-marker `grep` prints from the latest state" in boundary, where
-            assert "tracker entries the next build was to file; the project ended first" in end, where
+            assert "the lines the fixed-prefix `grep` prints from the latest state" in boundary, where
+
+
+def test_no_variant_names_the_removed_project_roles(builds):
+    """The project forester, the plan reviewer, the owed marker and the
+    plan's roadmap and rulings appear in no rendering.
+    """
+    for build in builds.values():
+        for role in build.roles:
+            for name, body in build.bodies(role.id):
+                flat = " ".join(body.split())
+                for absent in (
+                    "project forester",
+                    "project-forester",
+                    "plan-reviewer",
+                    "owed to the tree",
+                    "**Remaining**",
+                    "**Rulings**",
+                ):
+                    assert absent not in flat, f"{build.stem}/{name}: {absent}"
 
 
 def test_cycle_digester_is_the_projects_opus_role(builds):
     """The digest is its own role, on Opus, exactly where the project driver
-    is; the project forester stays on Fable.
+    is; the scope planner and the scope reviewer run on Opus too.
     """
     for build in builds.values():
         project = "project-orchestrator" in build.by_id
@@ -795,10 +960,12 @@ def test_cycle_digester_is_the_projects_opus_role(builds):
         if not project:
             continue
         assert build.by_id["cycle-digester"].frontmatter["model"] == "claude-opus-5-5[1M]", build.stem
-        assert build.by_id["project-forester"].frontmatter["model"] == "claude-fable-5-2[1M]", build.stem
+        assert build.by_id["scope-planner"].frontmatter["model"] == "claude-opus-5-5[1M]", build.stem
+        if "scope-reviewer" in build.by_id:
+            assert build.by_id["scope-reviewer"].frontmatter["model"] == "claude-opus-5-5[1M]", build.stem
 
 
-CYCLE_DIGESTER_STATE_SECTIONS = ["Goal", "Branches", "Cycles", "Learned", "Owed", "Declined"]
+CYCLE_DIGESTER_STATE_SECTIONS = ["Goal", "Architecture", "Branches", "Cycles", "Learned", "Open", "Declined"]
 
 
 def test_cycle_digester_decides_nothing(builds):
@@ -836,8 +1003,11 @@ def test_project_driver_launches_the_cycle_digester(builds):
         assert "`ccc run cycle-digester`: + the scope" in digest, where
         assert "mode **digest**" not in flat, where
         assert "| cycle-digester | `written` |" in flat, where
-        assert "project-forester, digest" not in flat, where
-        assert "orchestrator or experimenter → cycle-digester → publisher" in flat, where
+        assert "scope-planner, digest" not in flat, where
+        assert (
+            "orchestrator, experimenter, or architect → architecture-reviewer, then architect (respond)"
+            " and judge when it has findings → architecture gate → cycle-digester → publisher"
+        ) in flat, where
 
 
 def test_owner_overrules_frozen_search_and_false_rationale_rules(builds):
@@ -1434,6 +1604,8 @@ def test_result_vocabulary_is_closed(built: Build):
                 key = "implementer/stack"
             elif role.id == "forester" and _decide(built.variant):
                 key = "forester/decide"
+            elif role.id in ("designer", "orchestrator") and "project-orchestrator" in built.by_id:
+                key = f"{role.id}/project"
             assert found == RESULTS[key], filename
             emitted[role.id] |= found
     drivers = [role.id for role in built.roles if role.id in DRIVERS]
@@ -1767,7 +1939,7 @@ def test_driver_spike_launch_names_no_exploration(builds):
         for name, body in build.bodies("project-orchestrator"):
             seen += 1
             flat = " ".join(body.split())
-            spike = _between(flat, "**spike:** `ccc run experimenter`", "4. **Digest.**")
+            spike = _between(flat, "**spike:** `ccc run experimenter`", "**architecture:** no branch is made")
             assert "exploration naming" not in spike, f"{build.stem}/{name}"
     assert seen
 
@@ -2773,7 +2945,8 @@ PLAIN_RETURN = "then `git branch -d <prefix>/<request slug>`"
 PLAIN_RETURN_USES = (
     "with a branch prefix recorded, **Return** every unshipped repository of the scope, primary first;"
     " a `-d` refusal stops as **Return** says.",
-    "a drop (**User directives**) and the closing stop (**Ship gate** step 7)",
+    "**Scope phrase**, a drop (**User directives**)",
+    "the closing stop (**Ship gate** step 7); without a branch prefix it does nothing.",
     "is **Return**ed before it leaves, at any stop; one kept with its commits leaves on its cycle branch.",
     "a checkout that fails **Return**s the paths already branched.",
     "(`git checkout --detach <commit>` for the primary when its launch branch was recorded `detached`)",
@@ -2910,8 +3083,8 @@ def test_project_driver_carries_the_scope(builds):
     published one repository per launch. A drop during a build narrows the
     cycle, never the project; a drop between cycles is refused for a
     repository that holds the project's output. The chain's orchestrator
-    keeps no project record. The plan launch hands the scope and no base
-    branch, which plan mode never reads.
+    keeps no project record. The pick launch hands the scope and no base
+    branch, which pick mode never reads.
     """
     for where, flat, _ in _project_driver_bodies(builds):
         record = _between(flat, "## Driver record", "## State you track")
@@ -2943,9 +3116,9 @@ def test_project_driver_carries_the_scope(builds):
             assert phrase in scope, f"{where}: {phrase}"
         refusal = _between(scope, "*Between cycles*", "*During a build*")
         assert "recorded refs" not in refusal, where
-        plan = _between(flat, "b. **Launch the plan.**", "- `done` → append")
-        assert "mode **plan**: + the scope, project dir" in plan, where
-        assert "base branch" not in plan, where
+        pick = _between(flat, "b. **Launch the pick.**", "- `done` → append")
+        assert "mode **pick**: + the scope, project dir" in pick, where
+        assert "base branch" not in pick, where
         build = _between(flat, "**build:** `ccc run orchestrator", "**spike:**")
         assert "(a) shipped:" in build and "(b) unchanged:" in build, where
         publish = _between(flat, "5. **Publish**", "### Project commit")
@@ -2985,7 +3158,7 @@ def test_project_driver_never_list(builds):
 
 
 PROJECT_CUT_OFF_ROUTES = (
-    ("b. **Launch the plan.**", "3. **Run the cycle.**"),
+    ("b. **Launch the pick.**", "3. **Run the cycle.**"),
     ("**build:** `ccc run orchestrator", "**spike:**"),
     ("**spike:** `ccc run experimenter`", "4. **Digest.**"),
     ("4. **Digest.**", "5. **Publish**"),
@@ -2993,14 +3166,19 @@ PROJECT_CUT_OFF_ROUTES = (
 )
 
 
-# The plan review's launches, in `-auto` only; one recovery pointer at the
+# The pick review's launches, in `-auto` only; one recovery pointer at the
 # head of the section covers its three launches.
-PROJECT_REVIEW_CUT_OFF_ROUTES = (("c. **Plan review.**", "d. **Route the plan**"),)
+PROJECT_REVIEW_CUT_OFF_ROUTES = (("c. **Pick review.**", "d. **Route the pick**"),)
+# The routes whose agent is the scope planner, which writes nothing above its
+# status line for a stop to relay.
+PLANNER_ROUTES = {"b. **Launch the pick.**"}
+PLANNER_RELAY = "nothing the planner wrote above its status line is relayed"
 
 
 def test_project_driver_recovers_before_every_stop(builds):
     """Every launch the driver makes points at recovery before its first
-    stop, routes an unrecovered launch, and relays an `ESCALATE` verbatim.
+    stop, routes an unrecovered launch, and relays an `ESCALATE` verbatim —
+    the scope planner's excepted, whose stop surfaces only `out`.
     """
     for where, flat, variant in _project_driver_bodies(builds):
         routes = PROJECT_CUT_OFF_ROUTES + (PROJECT_REVIEW_CUT_OFF_ROUTES if _decide(variant) else ())
@@ -3010,7 +3188,8 @@ def test_project_driver_recovers_before_every_stop(builds):
             assert pointer in route, f"{where}: {start}"
             assert route.index(pointer) < route.index("STOP"), f"{where}: {start}"
             assert "nrecovered launch" in route, f"{where}: {start}"
-            assert "surface the lines it wrote above its status line, verbatim" in route, f"{where}: {start}"
+            relay = PLANNER_RELAY if start in PLANNER_ROUTES else "surface the lines it wrote above its status line, verbatim"
+            assert relay in route, f"{where}: {start}"
             missing = "a missing line surfaces `-` and the session id, its prose not relayed"
             assert missing in route, f"{where}: {start}"
 
@@ -3132,16 +3311,18 @@ def test_project_driver_reads_only_its_record(builds):
 
 
 RECORD_LINE_KINDS = (
-    "plan", "plan escalated", "plan done", "planned", "started", "session", "ended",
+    "pick", "pick escalated", "pick done", "picked", "started", "session", "ended",
     "digested", "publish", "published", "publish skipped",
+    "architecture written", "architecture review escalated", "architecture gate",
 )
-# The kinds only the `-auto` driver's plan review writes.
-REVIEW_RECORD_LINE_KINDS = ("plan written", "plan review escalated")
+# The kinds only the `-auto` driver's pick review writes.
+REVIEW_RECORD_LINE_KINDS = ("pick written", "pick review escalated")
 
 
 def test_project_driver_resumes_from_every_record_state(builds):
     """Every line the record can end on has a resume route, after the HEAD
-    check; a plan the session lost is never renumbered over.
+    check; a pick the session lost is never renumbered over. A record the
+    earlier workflow wrote, with `plan` lines, is refused first.
     """
     for where, flat, variant in _project_driver_bodies(builds):
         resume = _between(flat, "3. **Resume.**", "4. **Project commit**")
@@ -3155,6 +3336,10 @@ def test_project_driver_resumes_from_every_record_state(builds):
         assert "Every other state first passes the **HEAD check (record)**." in resume, where
         assert "`G` += 1, Loop step 2b" in resume, where
         assert "One driver per project at a time" in resume, where
+        guard = "First, a record holding any line that begins `cycle <C> plan`"
+        assert guard in resume, where
+        assert resume.index(guard) < resume.index("The last line for cycle `C`"), where
+        assert "continues as a new project whose brief names this project dir" in resume, where
 
 
 def test_project_driver_cycle_gate_only_where_the_user_holds_it(builds):
@@ -3164,16 +3349,16 @@ def test_project_driver_cycle_gate_only_where_the_user_holds_it(builds):
         assert ("Step 3 at once." in flat) == (not gate), where
 
 
-def test_plan_reviewer_role_exactly_where_the_forester_decides(builds):
-    """The plan review renders on `forester_autonomy = "decide"`, the reviewer
-    exists through its `[roles.plan-reviewer]` table: every shipped variant
+def test_scope_reviewer_role_exactly_where_the_forester_decides(builds):
+    """The pick review renders on `forester_autonomy = "decide"`, the reviewer
+    exists through its `[roles.scope-reviewer]` table: every shipped variant
     keeps the two in agreement, so neither a dead role nor an unreviewed
-    deciding forester builds.
+    pick builds.
     """
     for stem, build in builds.items():
         roles = build.variant.roles
         expected = "project-orchestrator" in roles and _decide(build.variant)
-        assert ("plan-reviewer" in roles) == expected, stem
+        assert ("scope-reviewer" in roles) == expected, stem
 
 
 def test_user_proxy_role_exactly_where_the_forester_decides(builds):
@@ -3248,13 +3433,12 @@ def test_user_proxy_answers_unless_only_the_user_can(builds):
 
 
 def test_proxies_rule_what_a_later_cycle_can_undo(builds):
-    """A deciding forester of either kind carries **What you may rule** with
-    its own record, and none of the exits it replaces; an advising one keeps
-    the advising text and never hears of the user proxy.
+    """A deciding forester carries **What you may rule** with its own record,
+    and none of the exits it replaces; an advising one keeps the advising
+    text and never hears of the user proxy.
     """
     records = {
         "forester": "A ruling's record is your forester log entry, which the report lists when the cycle ships.",
-        "project-forester": "A ruling's record is the plan's **Rulings**.",
     }
     seen = set()
     for build in builds.values():
@@ -3270,8 +3454,6 @@ def test_proxies_rule_what_a_later_cycle_can_undo(builds):
                 if decide:
                     assert body.count(PROXY_AUTHORITY_HEADING) == 1, where
                     assert record in flat and STOP_ANSWER_RANK in flat, where
-                    if role_id == "project-forester":
-                        assert ONLY_THE_USER_PROXY in flat, where
                     for phrase in ("irreversible or expensive", "greatly balloon", "the owner's inbox"):
                         assert phrase not in flat, f"{where}: {phrase}"
                     assert "is the reason for the entry" not in whose, where
@@ -3327,45 +3509,33 @@ def test_forester_rules_by_stop_answers(builds):
             assert "only for what **What you may rule** leaves to the user" in reply_section(body), where
 
 
-def test_project_forester_rules_and_records_under_rulings(builds):
-    """The deciding project forester rules a product question instead of
-    escalating it, records every ruling under **Rulings**, and answers a
-    finding that the owner was not asked from **What you may rule**.
+def test_scope_planner_rules_nothing(builds):
+    """The scope planner picks and nothing else: no ruling in the user's
+    name, no roadmap, no proxy's authority, in either project variant.
     """
-    route_4_old = ("A product decision nobody has made", "a brief the code contradicts")
     for stem in (PROJECT_STEM, PROJECT_AUTO_STEM):
         build = builds[stem]
         decide = _decide(build.variant)
-        for name, body in build.bodies("project-forester"):
+        for name, body in build.bodies("scope-planner"):
             where = f"{stem}/{name}"
             flat = " ".join(body.split())
-            plan = " ".join(_raw_section(body, "## Mode: plan").split())
-            route_4 = plan[plan.index("4. **Or the user's call.**") : plan.index("### The plan")]
-            if not decide:
-                for phrase in route_4_old:
-                    assert phrase in route_4, f"{where}: {phrase}"
-                assert "**Rulings**" not in flat and "stop-answer" not in flat, where
-                continue
-            for phrase in route_4_old:
-                assert phrase not in route_4, f"{where}: {phrase}"
-            assert "Only what **What you may rule** leaves to the user" in route_4, where
-            assert "is yours: rule, record it under **Rulings**, and plan the cycle that follows" in route_4, where
-            assert "the path of a stop answer" in route_4, where
-            assert "5. **Rulings** — every decision the plan makes in the user's name" in plan, where
-            assert "What an earlier cycle declined or ruled, and why, is not re-asked" in flat, where
-            assert "Three things, three places" in flat, where
-            assert "No tracker entry asks the owner to confirm a ruling" in flat, where
-            respond = " ".join(_raw_section(body, "## Mode: respond").split())
-            assert "Q2, is it work this cycle should not carry" in respond, where
-            assert "it asks for the owner's confirmation of a ruling **What you may rule** gives you" in respond, where
-            assert "A finding that the owner should have been asked is answered from **What you may rule**" in respond, where
-            assert "or the ruling's line under **Rulings**" in respond, where
-            assert flat.count("every `stop-answer-c<C>-…` path") == 1, where
+            for absent in (
+                "## Whose ruling",
+                "## What you may rule",
+                "## You are the owner",
+                "## What this cycle ships",
+                "**Rulings**",
+                "**Remaining**",
+                "owed to the tree",
+            ):
+                assert absent not in body, f"{where}: {absent}"
+            assert "Your entire job is to pick scope" in flat, where
+            assert "You hold no roadmap, make no rulings in the user's name" in flat, where
+            assert ("stop-answer" in flat) == decide, where
         for name, body in build.bodies("cycle-digester"):
             where = f"{stem}/{name}"
             flat = " ".join(body.split())
-            assert ("the plan's **Rulings** among them" in flat) == decide, where
-            assert ("its **Kind** and its **Rulings**" in flat) == decide, where
+            assert "the cycle's pick — its **Kind** and its **Chunk**" in flat, where
             if decide:
                 assert flat.count("every `stop-answer-c<C>-…` path") == 1, where
                 assert "each stop the user proxy answered, by path" in flat, where
@@ -3481,13 +3651,15 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
 
 
 PROJECT_STOP_TABLE = (
-    "| plan | 2b, plan `ESCALATE`, missing line or failed `out` check | — |",
+    "| pick | 2b, pick `ESCALATE`, missing line or failed `out` check | — |",
     "| review | 2c.1, reviewer wrote no line | skip |",
     "| respond | 2c.2, respond `ESCALATE`, missing line or failed `out` check | — |",
     "| judge | 2c.3, judge `ESCALATE`, missing line, round-2 `rework` | skip |",
     "| spike | 3, spike `ESCALATE` or missing line | skip |",
     "| digest | 4, digest not `written` | retry |",
     "| publish | 5, publisher `ESCALATE` or missing line | retry, skip |",
+    "| arch-review | 3, architect or architecture reviewer wrote no line | skip |",
+    "| architecture | 3, architecture gate | go |",
 )
 
 
@@ -3525,7 +3697,7 @@ def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
             "the publisher's `unpushed`",
         ):
             assert phrase in stop, f"{where}: {phrase}"
-        for step in ("plan", "review", "respond", "judge", "spike", "publish"):
+        for step in ("pick", "review", "respond", "judge", "spike", "publish", "arch-review", "architecture"):
             assert f"**Stop proxy** (`{step}`); its stop: STOP" in flat, f"{where}: {step}"
         assert "Anything else → **Stop proxy** (`digest`); its stop, and an unrecovered launch's: STOP" in flat
         build_stops = _between(flat, "- `gate` → the orchestrator ended its turn", "**spike:**")
@@ -3550,12 +3722,13 @@ def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
             assert line in record, f"{where}: {line}"
         assert "`stop answered` and `stop passed up` lines skipped, decides where the loop re-enters" in flat
         assert "| **P** | 0, or on resume the count of cycle `C`'s `stop answered` lines |" in flat, where
-        assert flat.count("every `stop-answer-c<C>-…` path") == 4, where
+        assert flat.count("every `stop-answer-c<C>-…` path") == 5, where
         assert "grep -E 'stop (answered|passed up): ' <project dir>/driver-record.md`" in flat, where
         assert '"stops the project\'s user proxy took in your name"' in flat, where
         # A build's own stop answers sit in its cycle dir, never in the record.
         assert (
-            "for the cycle dir of every `started` line of the record, the paths `ls <cycle"
+            "for the cycle dir of every `started: build` or `started: spike` line of the record, the"
+            " paths `ls <cycle"
             " dir>/stop-answer-k*.md` prints, verbatim"
         ) in flat, where
         assert '"stops a cycle\'s user proxy took in your name" — whatever way the cycle ended' in flat
@@ -3571,56 +3744,33 @@ def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
             assert build.variant.vars["user_proxy_stops_per_cycle"] == 3, stem
 
 
-# The "only the user" bullet as the deciding forester reads it (no stack) and
-# as the plan reviewer and the judge read it: the same rule, subject aside.
-ONLY_THE_USER_PROXY = (
-    "- Only the user: a thing only they hold — a repository brought into scope, a tracker entry"
-    " filed outside it, a shipped reference, access; a step that cannot be undone from the"
-    " repositories in scope and that the request did not evidently authorise; and the case where no"
-    " way forward you can name is both plausibly productive and undoable. Work so far off the rails"
-    " that nothing you can send back would right it is that case. What a ruling costs is not: cost"
-    " is weighed in the ruling and written in its record."
-)
-ONLY_THE_USER_REVIEWER = ONLY_THE_USER_PROXY.replace(" you can ", " the proxy can ")
-
-
-def test_plan_review_and_judge_hold_the_proxy_to_its_rule(builds):
-    """The plan reviewer and the judge's plan phase carry the reviewer voice:
-    that the owner was not asked is never a finding, and a reading the proxy
-    stated is no dispute.
+def test_pick_review_holds_no_proxy_authority(builds):
+    """The scope reviewer and the judge's pick phase weigh a pick, not a
+    proxy's rulings: neither carries the proxy's authority, and the pick
+    phase renders exactly where the pick review runs.
     """
+    seen = 0
     for stem, build in builds.items():
-        if "plan-reviewer" in build.by_id:
-            for name, body in build.bodies("plan-reviewer"):
+        if "scope-reviewer" in build.by_id:
+            for name, body in build.bodies("scope-reviewer"):
                 where = f"{stem}/{name}"
-                flat = " ".join(body.split())
-                assert body.count(REVIEWER_AUTHORITY_HEADING) == 1, where
-                assert flat.index(REVIEWER_AUTHORITY_HEADING) < flat.index("## Your one question"), where
-                assert STOP_ANSWER_RANK in flat, where
-                assert ONLY_THE_USER_REVIEWER in flat, where
-                for phrase in (
-                    "Never that the owner was not asked.",
-                    "Whether a tracker entry has reached the owner's triage, or a stack has been pushed",
-                    "never asks for an escalation unless the finding shows the ruling is one only the user can make",
-                    "the owner's to overrule afterwards, from the plan's **Rulings**",
-                    "is checked against the plan's **Rulings**",
-                    "every `stop-answer-c<C>-…` path, the target findings path",
-                ):
-                    assert phrase in flat, f"{where}: {phrase}"
-                for phrase in ("irreversible or expensive", "greatly balloon", "the owner's inbox"):
-                    assert phrase not in flat, f"{where}: {phrase}"
+                assert "What the proxy may rule" not in body, where
+                assert "What you may rule" not in body, where
         if "judge" not in build.by_id:
             continue
-        plan_phase = "project-orchestrator" in build.by_id and _decide(build.variant)
+        pick_phase = "project-orchestrator" in build.by_id and _decide(build.variant)
         for name, body in build.bodies("judge"):
+            seen += 1
             where = f"{stem}/{name}"
             flat = " ".join(body.split())
-            assert ("### What the proxy may rule" in flat) == plan_phase, where
-            if plan_phase:
-                assert ONLY_THE_USER_REVIEWER in flat, where
-            if plan_phase:
-                assert '"the owner must say which reading" is an escalation' not in flat.lower(), where
-                assert "does it need the owner's ruling in `todo-triage`" not in flat, where
+            assert "What the proxy may rule" not in flat, where
+            assert ("## Pick phase" in body) == pick_phase, where
+            assert "## Plan phase" not in body, where
+            if pick_phase:
+                assert "neither wins by default" in flat, where
+                assert "is disputed whenever the finding is true of the text" in flat, where
+                assert "you pick no chunk of your own" in flat, where
+    assert seen
 
 
 def test_project_driver_setup_guards_the_prefix_and_sidecar(builds):
@@ -3663,15 +3813,15 @@ def test_project_driver_head_check_is_one_rule_at_resume_and_launch(builds):
 
 
 def test_project_driver_checks_the_cycle_dir_it_records(builds):
-    """A plan's `out` becomes a cycle dir only under the parent and basename
+    """A pick's `out` becomes a cycle dir only under the parent and basename
     prefix the launch handed, so no project commit runs in a dir elsewhere.
     """
     for where, flat, variant in _project_driver_bodies(builds):
-        plan = _between(flat, "b. **Launch the plan.**", "- `done` → append")
-        check = plan.index("`out` must be `<cycle dir parent><basename prefix><cycle slug>/request.md`")
-        append = "Append `cycle <C> plan written:" if _decide(variant) else "Append `cycle <C> planned:"
-        assert check < plan.index(append), where
-        assert "the file must exist (`test -f`) → else route as `ESCALATE` below" in plan, where
+        pick = _between(flat, "b. **Launch the pick.**", "- `done` → append")
+        check = pick.index("A **new request** is `<cycle dir parent><basename prefix><cycle slug>/request.md`")
+        append = "Append `cycle <C> pick written:" if _decide(variant) else "Append `cycle <C> picked:"
+        assert check < pick.index(append), where
+        assert "the file must exist (`test -f`) → else route as `ESCALATE` below" in pick, where
 
 
 def test_project_driver_publish_now_returns_to_its_stop(builds):
@@ -3704,51 +3854,57 @@ def test_project_driver_end_lists_orphans_of_any_date(builds):
         assert "every directory matching `<ADR root>/*/*/??-<project slug>--*`, any date" in end, where
 
 
-def test_project_plan_is_reviewed_before_it_runs(builds):
-    """In `-auto`, where no user reads the plan, every plan and request is
+def test_project_pick_is_reviewed_before_it_runs(builds):
+    """In `-auto`, where no user reads the pick, every pick and request is
     reviewed, answered and judged before the cycle runs; the plain driver's
     user reads them at the cycle gate instead.
     """
     for where, flat, variant in _project_driver_bodies(builds):
         if not _decide(variant):
-            for word in ("plan-reviewer", "plan written", "plan review escalated", "Plan review"):
+            for word in ("scope-reviewer", "pick written", "pick review escalated", "Pick review"):
                 assert word not in flat, f"{where}: {word}"
-            plan = _between(flat, "b. **Launch the plan.**", "3. **Run the cycle.**")
-            assert "Append `cycle <C> planned:" in plan, where
+            pick = _between(flat, "b. **Launch the pick.**", "3. **Run the cycle.**")
+            assert "Append `cycle <C> picked:" in pick, where
             continue
-        plan = _between(flat, "b. **Launch the plan.**", "c. **Plan review.**")
-        assert "Append `cycle <C> plan written: <kind> <target> request <out>`. Step 2c." in plan, where
-        assert "append `cycle <C> plan written: done <target> request none`. Step 2c." in plan, where
-        assert "planned:" not in plan, where
-        assert "No review runs on an escalation" in plan, where
-        review = _between(flat, "c. **Plan review.**", "d. **Route the plan**")
+        pick = _between(flat, "b. **Launch the pick.**", "c. **Pick review.**")
+        assert "Append `cycle <C> pick written: <kind> <target> request <out>`. Step 2c." in pick, where
+        assert "append `cycle <C> pick written: done <target> request none`. Step 2c." in pick, where
+        assert "Append `cycle <C> pick written: architecture <target> request none`. Step 2c." in pick, where
+        assert "picked:" not in pick, where
+        assert "No review runs on an escalation" in pick, where
+        review = _between(flat, "c. **Pick review.**", "d. **Route the pick**")
         reviewer = _between(review, "1. **Review.**", "2. **Respond.**")
         respond = _between(review, "2. **Respond.**", "3. **Judge.**")
         judge = review[review.index("3. **Judge.**"):]
-        assert "`ccc run plan-reviewer`" in reviewer, where
-        assert "target `<project dir>/notes-plan-review-c<C>-g<G>.md`" in reviewer, where
+        assert "`ccc run scope-reviewer`" in reviewer, where
+        assert "target `<project dir>/notes-pick-review-c<C>-g<G>.md`" in reviewer, where
         assert "`no-findings` → step 2d" in reviewer, where
         assert "`skip` → step 2d" in reviewer, where
         for given in (
             "`project.md` path",
             "latest state path or `none`",
-            "every earlier plan path of this cycle",
-            "every `notes-plan-user-c<C>-…` path",
+            "latest architecture path or `none`",
+            "every earlier pick path of this cycle",
+            "every `notes-pick-user-c<C>-…` path",
         ):
             assert given in reviewer, f"{where}: reviewer is handed {given}"
             assert given in judge, f"{where}: judge is handed {given}"
         assert "review escalated: review <target> session <id>" in reviewer, where
-        assert "`ccc run project-forester`, mode **respond**" in respond, where
-        assert "target `<project dir>/dispositions-plan-c<C>-g<G>-a<A>.md`" in respond, where
+        assert "`ccc run scope-planner`, mode **respond**" in respond, where
+        assert "target `<project dir>/dispositions-pick-c<C>-g<G>-a<A>.md`" in respond, where
         assert "never by the reviewer again" in respond, where
-        assert "every plan-mode input of step 2b but the target" in respond, where
+        assert "every pick-mode input of step 2b but the target" in respond, where
         assert "on round 2 also the round-1 dispositions path and verdict path" in respond, where
-        assert "when the last `plan written` line names a request, `out` must be that path" in respond, where
-        assert "when it names `none`, step 2b's `out` check" in respond, where
+        assert "when the last `pick written` line names a request, `out` must be that path" in respond, where
+        assert "When it names `none`, step 2b's `out` check" in respond, where
         assert "review escalated: respond <target> session <id>" in respond, where
         assert "No `skip` here" in respond, where
+        assert (
+            "- `architecture` or `done` → append `cycle <C> pick written: <kind> <pick path> request none`;"
+            " item 3 at round `A`."
+        ) in respond, where
         assert "`skip` →" not in respond, where
-        assert "`ccc run judge`, round `A`" in judge, where
+        assert "`ccc run judge`, pick phase, round `A`" in judge, where
         assert 'round 2 told "round 2 — approved or escalate only"' in judge, where
         assert "`rework` on round 1 → `A` = 2, item 2." in judge, where
         assert judge.count("`A` = 2") == 1, where
@@ -3756,134 +3912,375 @@ def test_project_plan_is_reviewed_before_it_runs(builds):
         assert "review escalated: judge <target>`" in judge, where
         assert "`skip` → step 2d" in judge, where
         assert "The judge is never resumed" in judge, where
-        route = _between(flat, "d. **Route the plan**", "3. **Run the cycle.**")
-        assert "append `cycle <C> planned: <kind> <plan path> request <request path>`. Step 3 at once." in route, where
-        assert flat.count("append `cycle <C> planned:") + flat.count("Append `cycle <C> planned:") == 1, where
+        route = _between(flat, "d. **Route the pick**", "3. **Run the cycle.**")
+        assert (
+            "- `build`, `spike` or `architecture` → append `cycle <C> picked: <kind> <pick path> request"
+            " <request path or none>`. Step 3 at once."
+        ) in route, where
+        assert flat.count("append `cycle <C> picked:") + flat.count("Append `cycle <C> picked:") == 1, where
         for line in (
-            "cycle <C> plan written: build|spike|done <plan path> request <request path|none>",
-            "cycle <C> plan review escalated: review <notes path> session <ccc session id>",
-            "cycle <C> plan review escalated: respond <dispositions path> session <ccc session id>",
-            "cycle <C> plan review escalated: judge <verdict path>",
+            "cycle <C> pick written: build|spike|architecture|done <pick path> request <request path|none>",
+            "cycle <C> pick review escalated: review <notes path> session <ccc session id>",
+            "cycle <C> pick review escalated: respond <dispositions path> session <ccc session id>",
+            "cycle <C> pick review escalated: judge <verdict path>",
         ):
             assert line in flat, f"{where}: {line}"
         resume = _between(flat, "3. **Resume.**", "4. **Project commit**")
-        assert "`plan written` → the plan review was cut off with the session: `G` += 1, Loop step 2b" in resume, where
+        assert "`pick written` → the pick review was cut off with the session: `G` += 1, Loop step 2b" in resume, where
         assert "`review` → Loop step 2c item 1's STOP again, with the recorded notes path and session id" in resume, where
         assert "`A` = the `a` of the path on a `respond` or `judge` line" in resume, where
         assert "`respond` → Loop step 2c item 2's `ESCALATE` STOP again, with the recorded dispositions path" in resume, where
         assert "`judge` → Loop step 2c item 3's `ESCALATE` STOP again, with the verdict path" in resume, where
         commit = _between(flat, "### Project commit", "### Never")
-        assert "a `cycle <C> planned` or `cycle <C> plan written` line names" in commit, where
+        assert "a `cycle <C> picked` or `cycle <C> pick written` line names" in commit, where
         end = flat[flat.index("### End"):]
-        assert "that no `planned` or `plan written` line names" in end, where
+        assert "that no `picked` or `pick written` line names" in end, where
 
 
-def test_plan_reviewer_asks_the_owners_questions(builds):
-    """The plan reviewer is the owner's adversary against the proxy: four
-    questions, one finding category, every claim quoted from the owner's
-    words, and no planning of its own; it reads like the contrarian and
-    spawns nothing.
+def test_scope_reviewer_asks_its_four_questions(builds):
+    """The scope reviewer argues against the pick on four questions, one
+    finding category, and picks nothing of its own; it reads like the
+    contrarian and spawns nothing.
     """
     build = builds[PROJECT_AUTO_STEM]
     contrarian = builds[TRIAGE_STEM].by_id["contrarian"]
-    reviewer = build.by_id["plan-reviewer"]
+    reviewer = build.by_id["scope-reviewer"]
     assert reviewer.frontmatter["tools"] == contrarian.frontmatter["tools"]
-    assert "plan-reviewer" not in builds[PROJECT_STEM].by_id
-    for name, body in build.bodies("plan-reviewer"):
+    assert "scope-reviewer" not in builds[PROJECT_STEM].by_id
+    for name, body in build.bodies("scope-reviewer"):
         flat = " ".join(body.split())
         where = f"{PROJECT_AUTO_STEM}/{name}"
         for phrase in (
-            "**Is this request what the owner wanted?**",
-            "**Is the proxy a good proxy?**",
-            "**Direct contradiction, or indirect drift.**",
-            "**Does this cycle move toward the goal?**",
-            "categories here: `fidelity-` only",
+            "1. **Is the kind right?**",
+            "2. **Is this a defensible next chunk?**",
+            "3. **Is the request only a pointer?**",
+            "4. **On a re-pick**, does the pick answer every user note?",
+            "categories here: `pick-` only",
             "## Not this reviewer's job",
-            "Whether the request can ship in one squash",
-            "never a slice of your own",
-            "Every claim about the owner's intent quotes the owner's words by path and line.",
-            "You do not pick the reading",
-            "edit neither the plan nor the request",
-            "On a replan, check too that the plan answers every user note",
+            "The planner may keep its pick against your finding",
+            "On this question the planner's definition decides, not its judgement.",
+            "So is a state file, an architecture document or an earlier cycle dir named by path.",
+            "a reused cycle dir whose request does not name the chunk the pick describes",
+            "edit neither the pick nor the request",
             "you spawn no explorers",
-            "the previous cycle's plan, by the path the latest state's **Cycles** block gives, for its **Remaining**",
-            "a latest state that itself has a **Remaining** section holds the previous roadmap there, and is read in place of a previous plan",
-            "a previous plan with a **Next, probably** and no **Remaining** is read together with the **Remaining** section of the newest `state-c<N>.md` in the project dir that has one",
-            "an item of the previous cycle's **Remaining** that this plan's **Remaining** neither keeps nor accounts for",
+            "the latest architecture path or `none`",
         ):
             assert phrase in flat, f"{where}: {phrase}"
+        assert "fidelity-" not in flat, where
+        assert "**Remaining**" not in flat, where
         assert spawn_references(body) == set(), where
 
 
-def test_project_forester_responds_to_the_plan_review(builds):
-    """Only the `-auto` project forester answers a plan review: the chain's
-    three dispositions with the plan's meanings, a kind that may change, and
-    no finding standing in for the owner's words.
+REQUEST_NEVER = (
+    "a constraint, a non-goal, a done criterion, a design choice, a rule, a tracker entry, a ruling,"
+    " a repository list, a branch name, or a paraphrase of the user"
+)
+
+
+def test_request_rules_read_the_same_to_writer_reviewer_and_judge(builds):
+    """The scope planner, the scope reviewer and the pick-phase judge render
+    one list of what a request never holds and one fixed sentence pointing at
+    the latest state, so the question the planner's definition decides is
+    decided from the same text by all three.
+    """
+    build = builds[PROJECT_AUTO_STEM]
+    for role_id in ("scope-planner", "scope-reviewer", "judge"):
+        for name, body in build.bodies(role_id):
+            flat = " ".join(body.split())
+            where = f"{PROJECT_AUTO_STEM}/{name}"
+            assert flat.count(REQUEST_NEVER) == 1, where
+            assert flat.count(REQUEST_FIXED_SENTENCE) == 1, where
+            assert "that changes the meaning" not in flat, where
+
+
+def test_scope_planner_responds_to_the_pick_review(builds):
+    """Only the `-auto` scope planner answers a pick review, and it may defend
+    its pick: **Re-picked** or **Kept**, never the chain's three dispositions.
     """
     for stem in PROJECT_EMBEDS:
         decide = _decide(builds[stem].variant)
-        for name, body in builds[stem].bodies("project-forester"):
+        for name, body in builds[stem].bodies("scope-planner"):
             flat = " ".join(body.split())
             where = f"{stem}/{name}"
             assert ("## Mode: respond" in body) == decide, where
-            assert "**digest**" not in flat, where
             if not decide:
-                assert "Modes: **plan**. You decide what the project's next cycle is" in flat, where
+                assert "Modes: **pick**. You pick the project's next chunk and its kind." in flat, where
+                assert "Re-picked" not in flat, where
                 continue
-            assert "Modes: **plan** and **respond**." in flat, where
+            assert "Modes: **pick** and **respond**." in flat, where
             respond = _between(flat, "## Mode: respond", "## Reply")
             for phrase in (
-                "- **Fixed** — the plan or the request changed",
-                "A fix may change the plan's **Kind**.",
-                "the cycle dir it had stays on disk as a record, never deleted",
-                "- **TODO(slug)** — the item becomes a tracker entry",
-                "A build's request lists it as a deliverable",
-                "a spike files nothing, so its plan carries the entry under **Remaining**, marked `owed to the tree`",
-                "A clear NO to Q2",
-                "- **Won't-Do** — following the finding would contradict the owner's own words",
-                "a finding never answers for the owner",
-                "reply `ESCALATE` with `out` the plan",
+                "- **Re-picked** — the pick or the request changed",
+                "The kind may change.",
+                "keeps the cycle dir it had on disk as a record, never deleted",
+                "- **Kept** — the pick stands",
+                "- Disposition: Re-picked | Kept",
+                "- Reasons:",
+                "is decided by **The request**, not by your judgement",
+                "reply `ESCALATE` with `out` the pick",
                 "carrying every undisputed block unchanged",
+                "except a reused dir's request, which nobody edits",
             ):
                 assert phrase in respond, f"{where}: {phrase}"
+            for phrase in ("Won't-Do", "TODO(slug)", "Fixed"):
+                assert phrase not in respond, f"{where}: {phrase}"
             assert "> *Provenance:" not in respond, where
 
 
-def test_project_forester_plans_and_the_digester_records(builds):
-    """The project forester names its cycle dir only where the branches it
-    would produce are free, writes a self-contained request under its own
-    provenance and the roadmap in its plan's **Remaining**; the cycle
-    digester records the stack from its prompt, never from the refs.
+def test_architect_decomposes_and_marks_its_choices(builds):
+    """The architect writes one document in three modes: resolutions marked
+    as its own choice, a decomposition with no design, rule or order, and
+    Fixed or Won't-Do with no deferral; it exists only in project variants.
+    """
+    for stem, build in builds.items():
+        project = "project-orchestrator" in build.by_id
+        assert ("architect" in build.by_id) == project, stem
+        assert ("architecture-reviewer" in build.by_id) == project, stem
+        if not project:
+            continue
+        architect = build.by_id["architect"]
+        assert architect.frontmatter["tools"] == build.by_id["designer"].frontmatter["tools"], stem
+        assert architect.frontmatter["model"] == build.by_id["designer"].frontmatter["model"], stem
+        proxy = "user-proxy" in build.by_id
+        for name, body in build.bodies("architect"):
+            flat = " ".join(body.split())
+            where = f"{stem}/{name}"
+            for phrase in (
+                "Modes: **draft**, **revise**, **respond**.",
+                "## Mode: draft",
+                "## Mode: revise",
+                "## Mode: respond",
+                "> *Provenance: written by the architect, an agent; not the user.*",
+                "`Supersedes: <path of the previous architecture document>`, or `Supersedes: none`",
+                "the reading taken, then the line `Architect's choice.` and the reason",
+                "An entry that settles a line of the state's open list quotes that line.",
+                "A dependency is a fact about the system",
+                "cycles, an order, sizes or priorities",
+                "A later document is whole.",
+                "- Disposition: Fixed | Won't-Do",
+                "There is no deferral",
+                "loses its `Architect's choice.` line",
+                '"it must not over-specify.',
+                '"I would tell the architect not to specify cycles or sequencing',
+                '"all it is doing is writing decomposition of what remains',
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            for absent in ("TODO(slug)", "Rubric (TODO only)", "status=ESCALATE` —"):
+                assert absent not in flat, f"{where}: {absent}"
+            assert ("cites the stop answer as the user proxy's" in flat) == proxy, where
+
+
+def test_architecture_reviewer_reviews_in_the_users_three_lanes(builds):
+    """The architecture reviewer files findings in the user's three focus
+    areas, quoted from the user, reads the code narrowly and spawns nothing.
+    """
+    contrarian = builds[TRIAGE_STEM].by_id["contrarian"]
+    for stem in PROJECT_EMBEDS:
+        build = builds[stem]
+        reviewer = build.by_id["architecture-reviewer"]
+        assert reviewer.frontmatter["tools"] == contrarian.frontmatter["tools"], stem
+        assert reviewer.frontmatter["model"] == build.by_id["design-reviewer"].frontmatter["model"], stem
+        for name, body in build.bodies("architecture-reviewer"):
+            flat = " ".join(body.split())
+            where = f"{stem}/{name}"
+            for phrase in (
+                "categories here: `intent-`, `rules-`, `lazy-`",
+                '**`intent-` — "What would the user say?"**',
+                '**`rules-` — "Putting rules in the user\'s mouth"**',
+                '**`lazy-` — "Laziness and rubber-stamping."**',
+                "There should be a very high bar for writing a rule that the user did not speak.",
+                "Simplification of implementation is good. Simplification of what the user asked for is not.",
+                "a reading of the user's words taken with no **Resolutions** entry",
+                "part of what remains in `project.md` that no piece covers",
+                "a later document that silently drops what the one it supersedes held",
+                "you spawn no explorers",
+                "edit not the architecture document",
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            assert spawn_references(body) == set(), where
+
+
+def test_judge_architecture_phase_renders_only_in_projects(builds):
+    """Both project variants' judges weigh an architecture review; only
+    `-auto`'s weighs a pick review; no other variant's judge has either.
+    """
+    for stem, build in builds.items():
+        if "judge" not in build.by_id:
+            continue
+        project = "project-orchestrator" in build.by_id
+        for name, body in build.bodies("judge"):
+            where = f"{stem}/{name}"
+            assert ("## Architecture phase" in body) == project, where
+            assert ("## Pick phase" in body) == (project and _decide(build.variant)), where
+            assert ("Architect's choice." in body) == project, where
+
+
+def test_project_driver_runs_an_architecture_round(builds):
+    """An architecture pick runs the architect, its reviewer and the judge,
+    then a gate that never sees a missing document; only `ended:
+    architected` makes the latest architecture, and nothing is branched.
+    """
+    for where, flat, variant in _project_driver_bodies(builds):
+        proxy = "user-proxy" in variant.roles
+        arch = _between(flat, "**architecture:** no branch is made", "4. **Digest.**")
+        for phrase in (
+            "`ccc run architect`, mode **draft**: + the draft inputs, target the architecture path.",
+            "`ccc run architecture-reviewer`: + the draft inputs but the exploration naming",
+            "target `<project dir>/notes-architecture-review-c<C>.md`",
+            "`ccc run architect`, mode **respond**",
+            "target `<project dir>/dispositions-architecture-c<C>-a<A>.md`",
+            "`ccc run judge`, architecture phase, round `A`",
+            "target `<project dir>/judge-verdict-architecture-c<C>-a<A>.md`",
+            "4. **Architecture gate.** First `test -f <architecture path>` → else the **missing-document stop**.",
+            "5. `test -f <architecture path>` → else the **missing-document stop**.",
+            "`<project dir>/notes-architecture-user-c<C>-n<N>.md`",
+            "`ccc run architect`, mode **revise**",
+            "`cycle <C> ended: stopped head <list> branch <list> leftover none`",
+            "Append `cycle <C> ended: architected head <list> branch <list> architecture <architecture path>`",
+            "latest architecture = the architecture path; step 4. Never step 5: nothing shipped.",
+            "**Missing-document stop.**",
+            "`redo` → item 1 again",
+            "the exploration naming `<project dir>/exploration-c<C>-arch-<N>.md`",
+        ):
+            assert phrase in arch, f"{where}: {phrase}"
+        assert ("**Stop proxy** (`architecture`); its stop: STOP" in arch) == proxy, where
+        assert ("It is never put to **Stop proxy**." in arch) == proxy, where
+        for line in (
+            "cycle <C> picked: build|spike|architecture <pick path> request <request path|none>",
+            "cycle <C> started: architecture <architecture path> head <list> branch <list>",
+            "cycle <C> architecture written: draft|respond|revise <architecture path>",
+            "cycle <C> architecture gate: <architecture path>",
+            "cycle <C> ended: architected head <list> branch <list> architecture <path>",
+        ):
+            assert line in flat, f"{where}: {line}"
+        assert "| **latest architecture** | the path on the last `ended: architected` line, or `none` |" in flat
+        assert "| architect | `written` |" in flat, where
+        assert "| scope-planner, pick | `build` · `spike` · `architecture` · `done` |" in flat, where
+        pick = _between(flat, "b. **Launch the pick.**", "c. **Pick review.**" if proxy else "3. **Run the cycle.**")
+        assert "- `architecture` → `out` must be the target, the pick path" in pick, where
+        if not proxy:
+            assert "Append `cycle <C> picked: architecture <target> request none`." in pick, where
+            assert "say that an architecture round has no request" in pick, where
+            assert "ccc run user-proxy" not in flat, where
+        commit = _between(flat, "### Project commit", "### Never")
+        assert "(its `request` path's directory, when not `none`)" in commit, where
+        resume = _between(flat, "3. **Resume.**", "4. **Project commit**")
+        assert "An architecture round with no `ended` line, by its last line" in resume, where
+        assert "`redo` → the **Draft** item again" in resume, where
+        guard = "only while `test -f <project dir>/notes-architecture-review-c<C>.md` fails"
+        assert guard in resume, where
+        assert "`redo` only while `test -f <project dir>/notes-architecture-review-c<C>.md` fails" in arch, where
+        digest = _between(flat, "4. **Digest.**", "5. **Publish**")
+        assert "(`shipped`, `written`, `architected`, `handed-back` or `stopped`)" in digest, where
+        assert "- *During an architecture round*" in flat, where
+        end = flat[flat.index("### End"):]
+        assert "the latest architecture path, when it is not `none`" in end, where
+
+
+def test_project_driver_routes_a_hand_back(builds):
+    """A build whose designer handed its chunk back ends `handed-back` with
+    every repository unchanged; a later pick may reuse that cycle's dir, and
+    the digester is handed the hand-back.
+    """
+    for where, flat, variant in _project_driver_bodies(builds):
+        assert "cycle <C> ended: handed-back head <list> branch <list> handback <path>" in flat, where
+        assert "| orchestrator | `shipped` · `gate` · `handback` |" in flat, where
+        build = _between(flat, "**build:** `ccc run orchestrator", "**spike:**")
+        route = _between(build, "- `handback` →", "- `ESCALATE` or a missing status line")
+        for phrase in (
+            "`out` must be `<cycle dir>/handback.md` and the file must exist (`test -f`)",
+            "every repository of the scope must match shape (b) of **HEAD check (build)**",
+            "Append `cycle <C> ended: handed-back head <list> branch <list> handback <out>`",
+            "Never step 5: nothing shipped.",
+            "An earlier `ended: handed-back` line in the record carrying the same `handback <out>` → STOP",
+        ):
+            assert phrase in route, f"{where}: {phrase}"
+        commit = _between(flat, "### Project commit", "### Never")
+        assert (
+            "or whose last naming `started: build` line belongs to a cycle that ended `handed-back`" in commit
+        ), where
+        pick = _between(flat, "b. **Launch the pick.**", "- `done` → append")
+        for phrase in (
+            "`out` must be a new request or a reused one",
+            "A **reused request** is the `request` path of an earlier cycle's `picked` line, where the"
+            " last `started` line naming that path's directory belongs to a cycle whose `ended` line"
+            " reads `handed-back`",
+        ):
+            assert phrase in pick, f"{where}: {phrase}"
+        if _decide(variant):
+            respond = _between(flat, "2. **Respond.**", "3. **Judge.**")
+            assert "when that request is a reused one (step 2b), `out` may instead be a new request" in respond, where
+        digest = _between(flat, "4. **Digest.**", "5. **Publish**")
+        assert "for a `handed-back` build the hand-back path on its `ended` line" in digest, where
+
+
+def test_chain_hands_a_chunk_back_only_in_projects(builds):
+    """The designer's hand-back, its route through **Return**, and the design
+    reviewer's **Departures** render in the two project variants and nowhere
+    else.
+    """
+    for build in builds.values():
+        project = "project-orchestrator" in build.by_id
+        for role_id, phrases in (
+            ("designer", ("## The project", "### The hand-back", "`handback` in draft")),
+            ("design-reviewer", ("- **Departures** —",)),
+            ("orchestrator", ("result=handback out=<working dir>/handback.md", "| designer, draft |")),
+        ):
+            if role_id not in build.by_id:
+                continue
+            for name, body in build.bodies(role_id):
+                flat = " ".join(body.split())
+                for phrase in phrases:
+                    assert (phrase in flat) == project, f"{build.stem}/{name}: {phrase}"
+                assert ("handback" in flat) == (project and role_id != "design-reviewer"), f"{build.stem}/{name}"
+
+
+ARCHITECTURE_TEST = (
+    '"there is no obvious next chunk here, and/or designing chunks incrementally risks short-sighted'
+    " designs that make later cycles harder because the needs of later cycles are under-specified\""
+)
+REQUEST_FIXED_SENTENCE = (
+    '"The latest project state is the `state-c<N>.md` in the project dir with the numerically highest'
+    " `N` (there is none before the first cycle is digested); its **Architecture** section names the"
+    " current architecture, and its **Cycles** block lists the earlier cycles and their documents by"
+    ' path."'
+)
+
+
+def test_scope_planner_picks_and_the_digester_records(builds):
+    """The scope planner picks one of four kinds by their tests, names its
+    cycle dir only where the branches it would produce are free, reuses a
+    handed-back dir without editing its request, and writes a request that
+    only points; the cycle digester records the stack from its prompt,
+    never from the refs.
     """
     for stem in PROJECT_EMBEDS:
-        for name, body in builds[stem].bodies("project-forester"):
+        for name, body in builds[stem].bodies("scope-planner"):
             flat = " ".join(body.split())
             where = f"{stem}/{name}"
             for phrase in (
                 "`git show-ref --verify --quiet refs/heads/<prefix>/<basename>` fails",
                 "`git for-each-ref refs/heads/<prefix>/<basename>/` prints nothing",
                 "`git for-each-ref refs/heads/<prefix>/spike-<basename>/` prints nothing",
-                "> *Provenance: written by the project forester, a product-owner proxy; not the user.*",
+                "> *Provenance: written by the scope planner, an agent; not the user.*",
                 "around 4000 added lines",
-                "no merging",
+                ARCHITECTURE_TEST,
+                REQUEST_FIXED_SENTENCE,
+                "1. **Kind** — `build`, `spike`, `architecture` or `done`",
+                "No state file, no architecture document and no earlier cycle dir is named by path",
+                "every piece of the architecture and every open-list line that request quotes still reads"
+                " the same",
+                "A request is never edited after a cycle has started on it",
+                "Never in a request: a constraint, a non-goal, a done criterion",
+                "`architecture` and `done` make no cycle dir.",
+                "the latest architecture path or `none`",
             ):
                 assert phrase in flat, f"{where}: {phrase}"
+            assert "TODO(" not in body, where
             assert "pr-r<R>.md" not in flat, where
             assert "## Mode: digest" not in body, where
-            sections = " ".join(_raw_section(body, "### The plan").split())
-            assert "4. **Remaining** — what stands between the stack and the goal" in sections, where
-            assert "**Next, probably** —" not in sections, where
-            # The one mention is the earlier-format reading rule.
-            assert flat.count("**Next, probably**") == 1, where
-            desk = " ".join(_raw_section(body, "## The desk").split())
-            assert "a previous plan with a **Next, probably** and no **Remaining** is read together" in desk, where
-            assert "a latest state that itself has a **Remaining** section" in desk, where
-            assert "its `owed to the tree` lines are the state's **Owed** — `none` where it has none" in desk, where
-            plan = " ".join(_raw_section(body, "## Mode: plan").split())
-            assert "the state's **Owed** is not `none`" in plan, where
-            assert "The previous plan's **Remaining**" in plan, where
-            assert "the spike heads that build's **Remaining**" in plan, where
-            assert "the state's **Remaining**" not in flat, where
+            for absent in ("**Next, probably**", "**Owed**", "the state's **Remaining**"):
+                assert absent not in flat, f"{where}: {absent}"
         for name, body in builds[stem].bodies("cycle-digester"):
             flat = " ".join(body.split())
             where = f"{stem}/{name}"
@@ -3900,41 +4297,33 @@ def test_project_forester_plans_and_the_digester_records(builds):
 
 
 def test_project_roles_take_the_scope(builds):
-    """The project's roles take the driver's scope: the forester plans,
-    names cycle dirs and digests across every repository of it and writes
-    a request that ships one commit per repository the cycle changes; the
-    experimenter leaves every repository as found; the plan reviewer reads
-    the scope and flags a request that leaves it; the publisher takes one
-    repository per launch.
+    """The project's roles take the driver's scope: the scope planner picks
+    and names cycle dirs across every repository of it and leaves the scope
+    to the user; the digester records every repository; the experimenter
+    leaves every repository as found; the scope reviewer reads the scope;
+    the publisher takes one repository per launch.
     """
     reviewed = 0
     for stem in PROJECT_EMBEDS:
         build = builds[stem]
-        reviewed += "plan-reviewer" in build.by_id
-        for name, body in build.bodies("project-forester"):
+        reviewed += "scope-reviewer" in build.by_id
+        for name, body in build.bodies("scope-planner"):
             flat = " ".join(body.split())
             where = f"{stem}/{name}"
-            plan = " ".join(_raw_section(body, "## Mode: plan").split())
-            assert "Inputs: the scope (every repository's path, primary first)" in plan, where
-            assert "base branch" not in plan, where
+            pick = " ".join(_raw_section(body, "## Mode: pick").split())
+            assert "Inputs: the scope (every repository's path, primary first)" in pick, where
+            assert "base branch" not in pick, where
             for phrase in (
                 "the branches it would produce must not be taken, in every repository of the scope",
                 "a hit in any repository means another slug",
-                "the cycle ships one commit per repository it changes",
-                "which the orchestrator creates in every repository of the scope",
-                "a repository the cycle leaves unchanged ships no commit and its empty cycle branch is deleted at the cycle's end",
-                "no work in a repository outside the scope",
                 "summed over the repositories the cycle changes",
             ):
                 assert phrase in flat, f"{where}: {phrase}"
-            assert "no work in another repository" not in flat, where
-            assert "shipped as one squash on one branch" not in flat, where
             section = " ".join(_raw_section(body, "## The project's scope").split())
             for phrase in (
                 "only the user widens it",
                 "the four things: the repository; the change, concretely;"
                 " why no in-scope alternative is acceptable; and a paste-ready tracker entry",
-                "which repositories the cycle will change and why",
                 "`<repo basename>:<path>:<line>`",
             ):
                 assert phrase in section, f"{where}: {phrase}"
@@ -3964,17 +4353,16 @@ def test_project_roles_take_the_scope(builds):
             assert "in every repository of the scope, `git checkout <launch branch>`" in flat, where
             assert "`spike-uncommitted-<repo basename>-<N>.patch`" in flat, where
             assert "uses the same `<name>` in both" in flat, where
-        for name, body in build.bodies("plan-reviewer") if "plan-reviewer" in build.by_id else ():
+        for name, body in build.bodies("scope-reviewer") if "scope-reviewer" in build.by_id else ():
             flat = " ".join(body.split())
             where = f"{stem}/{name}"
             inputs = " ".join(_raw_section(body, "## Inputs").split())
             assert inputs.startswith("## Inputs The scope — every repository's path, primary first"), where
             assert "Repo path" not in flat, where
-            assert "A request that changes a repository outside the scope your prompt hands" in flat, where
             assert "`<repo basename>:<path>:<line>` when the scope holds more than one" in flat, where
         publisher = build.by_id["publisher"]
         assert "one repository per launch" in publisher.frontmatter["description"], stem
-    assert reviewed, "no project variant emits the plan reviewer"
+    assert reviewed, "no project variant emits the scope reviewer"
 
 
 PUBLISHER_FORGEJO_TOOLS = {f"mcp__forgejo__forgejo_{name}" for name in ("list_prs", "get_pr", "open_pr")}
@@ -4235,7 +4623,7 @@ def test_designer_assesses_the_request(builds):
 def test_provenance_line_is_uniform(builds):
     """Every provenance line a writer is told to write has the one grammar; only
     the orchestrator's and the lead's transcriptions, the deciding forester's
-    proxy notes and the project forester's cycle request carry one.
+    proxy notes and the scope planner's cycle request carry one.
     """
     for build in builds.values():
         autonomy = build.variant.vars.get("forester_autonomy")
@@ -4243,7 +4631,8 @@ def test_provenance_line_is_uniform(builds):
             expected = {
                 "orchestrator": 1,
                 "forester": 1 if autonomy == "decide" else 0,
-                "project-forester": 1,
+                "scope-planner": 1,
+                "architect": 1,
                 "project-orchestrator": 1,
                 "user-proxy": 1,
                 "lead": 1,
@@ -4268,7 +4657,8 @@ SCOPE_ROLES = {
 SCOPE_SHORT_FORM_ROLES = {"comment-rewriter", "changelog-author"}
 NO_SCOPE_ROLES = {
     "eli5-explainer", "explorer", "forester-commentator", "site-remover", "sketcher", "contrarian",
-    "triage-clerk", "pr-assembler", "pr-liaison", "plan-reviewer",
+    "triage-clerk", "pr-assembler", "pr-liaison", "scope-planner", "scope-reviewer", "architect",
+    "architecture-reviewer",
 }
 SCOPE_WIDENING_RULE = "Only the user widens the scope."
 SCOPE_STACK_RULE = "This cycle runs in **exactly one repository**"

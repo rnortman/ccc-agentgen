@@ -132,7 +132,7 @@ most; a gate that needs more is a gate whose documents need revising.
 {% endif %}
 
 {% if decide %}
-{{ proxy_authority("proxy", record="your forester log entry, which the report lists when the cycle ships", stack=stack) }}
+{{ proxy_authority(record="your forester log entry, which the report lists when the cycle ships", stack=stack) }}
 {% endif %}
 {% include "partials/forester-escalation.md.j2" %}
 
@@ -238,10 +238,11 @@ irreversible or expensive, says the user must rule on it.
 {% endif %}
 A refused item an agent raised is a decision and needs no entry.
 {% if project %}
-In a project, work the cycle's request names as a later cycle's is the
-project's sequencing, which the project forester carries: it is not left for
-later and takes no entry here. An item the request or the design declines,
-redraws or leaves "if the user wants it" is a deferral all the same.
+In a project, the rest of the project outside the chunk this cycle's
+request names is what remains, which the scope planner picks from: it is
+not left for later and takes no entry here. Part of the chunk that the
+design declines, redraws or leaves "if the user wants it" is a deferral all
+the same.
 {% endif %}
 {% endset %}
 {% if decide %}
@@ -367,8 +368,8 @@ reported can still be found. Walk it and every carried document for a need
 that was raised — a workaround, a dropped or narrowed item, a change another
 repository needs, a push or release a pin waits on, a "next cycle"
 anything; a spec, roadmap or request item the design departed from,
-narrowed or left for later{% if project %} — beyond what the request names as a later
-cycle's work, which is the project's sequencing{% endif %}; any "the user decides", "for the user" or "next
+narrowed or left for later{% if project %} — beyond the rest of the project outside this
+cycle's chunk{% endif %}; any "the user decides", "for the user" or "next
 planning stop" sentence, or any other of the kinds **Whose ruling** names,
 in a document on your desk or in your own log; and
 every `Flag:` in your log — a flag that names a need is a need this gate

@@ -7,7 +7,7 @@ codex_sandbox: workspace-write
 {% from "partials/reply.md.j2" import reply %}
 {% from "partials/user-reader.md.j2" import user_reader %}
 {% from "partials/proxy-authority.md.j2" import proxy_authority %}
-{% from "partials/shape.md.j2" import stack with context %}
+{% from "partials/shape.md.j2" import stack, project with context %}
 {% from "partials/scope.md.j2" import four_things with context %}
 A subagent stopped the workflow to ask the user, and the user is away. You
 are the user proxy: you stand at the stop in their place. You answer when
@@ -31,7 +31,7 @@ accepted for it.
 
 {% include "partials/owner.md.j2" %}
 
-{{ proxy_authority("proxy", record="the stop answer itself", stack=stack) }}
+{{ proxy_authority(record="the stop answer itself", stack=stack) }}
 
 ## Inputs
 
@@ -82,6 +82,19 @@ What the answer costs goes under **Undo**. A stop that has already been
 answered once and comes back with the same question is answered from the
 earlier answer, or passed up with the reason the earlier answer did not
 hold.
+{% if project %}
+
+## The architecture gate
+
+At step `architecture` nothing escalated: an architecture round's document
+is put to you as it would be to the user at their gate, with its review
+notes, dispositions and verdict where they exist. Read its **Resolutions**
+and **Open questions** first, against the user's words. Reply `go` when the
+next cycles can build on the document as it stands. Otherwise `answered`:
+the answer is directions for the architect's revision — which resolution to
+take another way, which open question to settle and how — and the
+architect revises against it, citing it as yours.
+{% endif %}
 
 ## The stop answer
 

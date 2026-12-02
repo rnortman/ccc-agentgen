@@ -15,15 +15,15 @@ meter moves. If it does not, the `5m` defaults save nothing.
 In `project-orchestrator.md.j2` Loop step 2b, a `build`/`spike` reply's
 `out` must sit under the cycle dir parent and basename prefix the launch
 handed, and a fresh driver session rebuilds those from today's date (step 2b
-hands "`DD-<project slug>--` (today's date)"). A plan-mode `ESCALATE` resumed
-cold on a later day — Resume's `plan escalated` route re-enters step 2b's
-stop — therefore replies with a request path carrying the plan day's prefix
+hands "`DD-<project slug>--` (today's date)"). A pick-mode `ESCALATE` resumed
+cold on a later day — Resume's `pick escalated` route re-enters step 2b's
+stop — therefore replies with a request path carrying the pick day's prefix
 and is routed as a failure. Affects `project-burndown` and
 `project-burndown-auto`, and `-auto`'s respond step (Loop step 2c item 2)
-when the last `plan written` line names `none` and a `done` plan becomes a
-build or spike after a cold resume of a `plan review escalated: respond`
+when the last `pick written` line names `none` and a `done` pick becomes a
+build or spike after a cold resume of a `pick review escalated: respond`
 stop. The check must not depend on the day the session runs. No record line
-carries the day the launch was handed: the plan and dispositions paths sit
+carries the day the launch was handed: the pick and dispositions paths sit
 in the project dir, dated by the project's start, and the record header has
 no date. Where the check's expected parent and prefix come from, and how
 it treats records written before the fix, is the fix's design. It is one
@@ -190,43 +190,58 @@ read a tree.
 
 ## `auto-forester-definitions-over-their-size-budget`
 
-The `-auto` forester and project-forester definitions grew when the user proxy
-and the shared rule **What you may rule** were added, and the streamlining
-that was to pay for the growth was not done. The request behind that change
-floated stronger forester wording at an unchanged size, paid for by
-streamlining elsewhere, as a trade it was unsure was worth making; its design
-estimated under 250 words of growth each.
+The `-auto` forester definitions grew when the user proxy and the shared
+rule **What you may rule** were added, and the streamlining that was to pay
+for the growth was not done. The request behind that change floated stronger
+forester wording at an unchanged size, paid for by streamlining elsewhere,
+as a trade it was unsure was worth making; its design estimated under 250
+words of growth each.
 Rendered, `wc -w`, before → after:
 
 - `review-chain-auto/forester.md`: 8467 → 8937 (+470)
 - `review-chain-stack-auto/forester.md`: 8018 → 8486 (+468)
 - `project-burndown-auto/forester.md`: 8553 → 9023 (+470)
-- `project-burndown-auto/project-forester.md`: 7967 → 8643 (+676)
 
 The work is a streamlining pass over the decide renderings of
-`templates/roles/forester.md.j2` and `templates/roles/project-forester.md.j2`,
-with the partials they include, that brings each rendered definition back to
-at most its "before" size without weakening **What you may rule** or the
-stop-answer rules. About 350 of the added words are the shared rule
-(`templates/partials/proxy-authority.md.j2`), which replaced a criteria list
-of about 150; the rest is stop-answer inputs, the stop-answer paragraph, the
-report line, the plan's **Rulings** and the respond-mode paragraph. The room
-to cut is mostly elsewhere, in the older paragraphs of the forester template,
-each of which records a rule an earlier incident added — so the pass has to
-weigh those rules, and say which still earn their words, not just trim prose.
+`templates/roles/forester.md.j2`, with the partials it includes, that brings
+each rendered definition back to at most its "before" size without weakening
+**What you may rule** or the stop-answer rules. About 350 of the added words
+are the shared rule (`templates/partials/proxy-authority.md.j2`), which
+replaced a criteria list of about 150; the rest is stop-answer inputs, the
+stop-answer paragraph and the report line. The room to cut is mostly
+elsewhere, in the older paragraphs of the forester template, each of which
+records a rule an earlier incident added — so the pass has to weigh those
+rules, and say which still earn their words, not just trim prose.
 
 ## `retro-spend-outside-cycles`
 
 The cycle cost retrospective covers one review-chain cycle: an
 `orchestrator` invocation and everything under it. What the drivers above
-a cycle spend is in no retrospective: the project forester and its plan
-reviewers, the cycle digester and the publisher under `project-orchestrator`;
-the triage roles under `triage-orchestrator`; everything under `lead`. In
-November's logs the project forester alone is the fourth-largest role by
-cost. Covering it needs a unit to attach the spend to (the project dir, the
-burndown ADR dir), a link written by those drivers as the orchestrator
-writes `audit-link.txt`, and a rubric for work that is not a review chain.
-Code site: the root rule in `scripts/cycle_retro.py`.
+a cycle spend is in no retrospective: the scope planner and its scope
+reviewers, the architect and the architecture reviewer, the cycle digester
+and the publisher under `project-orchestrator`; the triage roles under
+`triage-orchestrator`; everything under `lead`. In November's logs the
+project forester, the role the scope planner replaced, was alone the
+fourth-largest role by cost. Covering it needs a unit to attach the spend
+to (the project dir, the burndown ADR dir), a link written by those drivers
+as the orchestrator writes `audit-link.txt`, and a rubric for work that is
+not a review chain. Code site: the root rule in `scripts/cycle_retro.py`.
+
+## `scope-planner-cannot-revise-a-reused-request`
+
+After a build cycle's designer hands its chunk back, the scope planner may
+relaunch design in that cycle's dir. The user allowed two forms: "relaunch
+design in the same ADR dir, using the same or a revised request.md but now
+with the new architecture as an input". Only the first is built: the
+planner reuses a dir with its `request.md` untouched, and a chunk that
+needs other words gets a new dir and a new request. Letting the planner
+revise the request of a reused dir needs three things: an exception, in
+the project rendering only, to "edited by nobody" and "Never write to an
+existing path" in `templates/partials/artifact-naming.md.j2`; a line in
+the revised request saying it supersedes the one the dir's `handback.md`
+answered; and a rule for who commits the edit before the relaunch, which
+no step does. Code site: the cycle dir paragraph of
+`templates/roles/scope-planner.md.j2`.
 
 ## `stack-sweep-commit-is-not-a-fixup`
 

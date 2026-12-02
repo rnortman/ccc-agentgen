@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Project workflows: a scope planner, architecture rounds and an open
+  list replace the project forester.** In `project-burndown` and
+  `project-burndown-auto`, `project-forester` and `plan-reviewer` are
+  removed; `scope-planner` (Opus), `architect` and `architecture-reviewer`
+  are added, and in `-auto` `scope-reviewer` (Opus). **Drop any
+  `[agents.project-forester]` or `[agents.plan-reviewer]` table from your
+  preference file before `agentgen deploy`**, and set the new roles'
+  overrides there if you want them. The planner only picks the next
+  chunk and its kind — `build`, `spike`, `architecture` or `done` — and
+  its `request.md` only points at `project.md` and the project dir. An
+  architecture round writes `architecture-c<C>.md` in the project dir,
+  reviewed, judged and gated (by you; in `-auto` by the user proxy while
+  you are away). A build's designer may hand its chunk back
+  (`handback.md`, ended `handed-back`) when it needs an architecture round
+  first. The project state gains **Architecture** and **Open** and loses
+  **Owed**: needs and questions are listed as `- open need: …` and `- open
+  question: …`, and the closing stop prints them. Renamed project files:
+  `plan-c<C>-g<G>.md` → `pick-c<C>-g<G>.md`, and `notes-plan-…`,
+  `dispositions-plan-…`, `judge-verdict-plan-…` → `…-pick-…`; record lines
+  `plan…`/`planned` → `pick…`/`picked`. **A project in flight is not
+  resumed**: the driver refuses a record holding `plan` lines; start a new
+  project whose brief names the old project dir.
+
 - **21 roles now request Claude Code's 5-minute prompt cache.** `implementer`,
   `explorer`, `designer`, `project-forester`, `forester`,
   `forester-commentator`, `tracer-reviewer`, `judge`, `design-reviewer`,

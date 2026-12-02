@@ -240,7 +240,7 @@ retrospective.
 | `todo-burndown` | Works ruled entries down through `review-chain` | Claude or Codex |
 | `todo-burndown-auto` | Works ruled entries down through `review-chain-auto` | Claude or Codex |
 | `project-burndown` | Works a multi-cycle project into one stack of branches, one per cycle, through `review-chain` | Claude or Codex |
-| `project-burndown-auto` | `project-burndown` with the forester deciding and every plan reviewed against the owner's words before it runs, through `review-chain-auto` | Claude or Codex |
+| `project-burndown-auto` | `project-burndown` with the forester deciding, every pick reviewed before it runs and the user proxy at the architecture gate, through `review-chain-auto` | Claude or Codex |
 | `freeform` | A lead that chooses its own workflow, with workers, an explorer and reviewers; not only for software | Claude or Codex |
 | `cycle-retro` | One role, `cycle-retrospective`, launched by `scripts/cycle_retro.py` to judge a finished cycle's spend | Claude or Codex |
 
@@ -510,19 +510,20 @@ both working from documents, never code:
   that cannot be undone, or when no way forward is productive. In the
   review chain a forester `ESCALATE` in any mode goes to it first; on
   `answered` the forester gate runs again with the answer, and a second
-  `ESCALATE` from that gate before it clears stops for you. The cycle's closing stop lists
+  `ESCALATE` from that gate before it clears stops for you. In a project
+  it also holds the architecture gate while you are away, answering `go`
+  or directions for the architect's revision. The cycle's closing stop lists
   every stop answer. Say `attended` at any stop to have every later
   subagent question stop for you at once, `afk` to put the user proxy back;
   a launch by path can carry `attended` directly after the `request.md`
   path (`<dir>/request.md attended branch prefix: …`). Unattended is the
   default.
 
-The deciding foresters, the user proxy, the plan reviewer and the judge's
-plan phase share one rule for what a proxy may decide in your place,
-**What you may rule** (`proxy-authority`): anything a later cycle can
-undo. Doubt about what you want is not a reason to stop; a ruling is
-recorded where you can overrule it afterwards, and no tracker entry asks
-you to confirm one.
+The deciding foresters and the user proxy share one rule for what a proxy
+may decide in your place, **What you may rule** (`proxy-authority`):
+anything a later cycle can undo. Doubt about what you want is not a reason
+to stop; a ruling is recorded where you can overrule it afterwards, and no
+tracker entry asks you to confirm one.
 
 Shared partials: `forestry` (the owner's perspective), `desk` (what is read),
 `forester-log`, `forester-escalation`, `userproxy`, `proxy-authority`.
@@ -688,14 +689,19 @@ so they can be removed by hand before an entry is ruled.
 large for one cycle through as many cycles as it takes, and end with one
 stack of branches, one per cycle, never merged. They embed `review-chain`
 and `review-chain-auto` whole — except that in `-auto` the embedded chain
-never pushes — and add five roles, six in `-auto`: the driver
+never pushes — and add seven roles, eight in `-auto`: the driver
 `project-orchestrator`, which knows nothing about what is being built; the
-`project-forester`, a product-owner proxy that plans each cycle; the
-`cycle-digester`, which records each finished cycle in the project state,
-on Opus; the `experimenter`, which runs spikes; the `publisher`, which pushes
-the stack and opens its PRs; and, in `-auto` only, the `plan-reviewer`,
-which reviews each plan and request against your own words before the
-cycle runs.
+`scope-planner`, which picks each cycle's chunk and kind and nothing else;
+the `architect` and the `architecture-reviewer`, which run an architecture
+round; the `cycle-digester`, which records each finished cycle in the
+project state; the `experimenter`, which runs spikes; the `publisher`,
+which pushes the stack and opens its PRs; and, in `-auto` only, the
+`scope-reviewer`, which reviews each pick before the cycle runs. The
+scope planner, the scope reviewer and the digester run on Opus.
+
+A project begun under the earlier workflow, whose driver record holds
+`plan` lines, is refused on resume: it continues as a new project whose
+brief names the old project dir.
 
 **Quick start.**
 
@@ -718,18 +724,18 @@ dir named for the slug is this project's. The prefix must be free: setup
 stops when a branch named `<p>`, any leading part of it, or any branch
 under `<p>/` exists.
 
-**Cycles.** Each cycle starts with a plan: the project forester reads the
-goal, the latest state, the previous plan's **Remaining** and the code,
-writes `plan-c<C>-g<G>.md` — with its own **Remaining**, the ordered work
-left to the goal — and picks one of:
+**Cycles.** Each cycle starts with a pick: the scope planner reads the
+goal, the latest state, the current architecture and the code, works out
+afresh what remains, writes `pick-c<C>-g<G>.md` — its **Kind**, **Chunk**,
+**Why this** and **Evidence**, and no roadmap — and picks one of:
 
-- a **build** — one coherent slice sized near `cycle_target_lines` (4000
+- a **build** — one coherent chunk sized near `cycle_target_lines` (4000
   added lines), shipped as one squashed commit with no PR size limit. The
-  forester writes the cycle's `request.md` in a new cycle dir `<ADR
+  planner writes the cycle's `request.md` in a new cycle dir `<ADR
   root>/YYYY/MM/DD-<slug>--<cycle slug>/`, and the review chain's
   `orchestrator` runs it there with the branch prefix, as any cycle runs,
   gates and all, creating the cycle's branch `<p>/<cycle dir basename>`;
-- a **spike** — one question the next build turns on that reading cannot
+- a **spike** — one question the next chunk turns on that reading cannot
   settle. The `experimenter` answers it with the smallest experiment,
   on throwaway branches under `<p>/spike-<cycle dir basename>/`, and writes
   `spike-report.md`. Nothing it builds ships. It directs its harness's own
@@ -737,61 +743,102 @@ left to the goal — and picks one of:
   ccc: the work is done in subagents and only short results come back, so
   its own context stays small over a long spike. The model it gives them is
   a hint set per harness in `[vars] experimenter_subagent_models`;
-- **done** — the goal is met, and the plan says why;
+- an **architecture** round — when there is no obvious next chunk, or
+  designing chunks one at a time risks short-sighted designs. No cycle dir
+  and no branch: see **Architecture rounds** below;
+- **done** — nothing of the goal remains unbuilt, and the pick says why;
 - or a question for you, as an escalation.
 
-In `project-burndown` you hold a **cycle gate** after every plan: `go`
-runs the cycle; anything else is written to `notes-plan-user-c<C>-g<G>.md`
-and the forester plans again. In `-auto` no one holds a gate on the plan;
-instead the **plan review** runs before every cycle: the `plan-reviewer`
-reads the plan and the request against `project.md`, the spec and your
-notes, adversarially, asking whether the forester is a faithful proxy —
-whether the request is what you asked for, contradicts your priorities or
-drifts from them, and moves the project toward the goal — and writes
-findings to `notes-plan-review-c<C>-g<G>.md`. With findings, a fresh
-project forester answers them in `dispositions-plan-c<C>-g<G>-a<A>.md`,
-editing the plan and the request, and the `judge` rules in
-`judge-verdict-plan-c<C>-g<G>-a<A>.md`, with one rework round. A judge
+**The request** a build or a spike runs on only points: its provenance
+line, the chunk in a few sentences quoting what it points at — lines of
+`project.md`, a piece of the current architecture's **Decomposition**, a
+line of the state's **Open** — and fixed pointers to `project.md`, the
+project dir, and how to find the latest state there. No design, rule,
+constraint, non-goal, done criterion or tracker entry, and no state file,
+architecture document or earlier cycle dir by path. The build's designer
+reads `project.md`, the latest state and the current architecture itself;
+the architecture does not bind it, but the design names every departure
+from it, and the design reviewer checks each.
+
+**Hand-back.** A build's designer that finds the chunk cannot be designed
+well without an architecture round writes `handback.md` in the cycle dir
+instead of a design; the orchestrator returns every repository and ends
+the cycle `handed-back`, with nothing implemented. The next pick decides
+what follows. For a build of the same chunk it may reuse that cycle dir
+with its `request.md` untouched — only while everything the request quotes
+still reads the same in the current architecture and the state — or make
+a new dir and request. A dir gets one hand-back; a relaunched cycle there
+designs.
+
+In `project-burndown` you hold a **cycle gate** after every pick, an
+architecture pick included: `go` runs the cycle; anything else is written
+to `notes-pick-user-c<C>-g<G>.md` and the planner picks again. In `-auto`
+no one holds a gate on the pick; instead the **pick review** runs before
+every cycle: the `scope-reviewer` asks whether the kind is right, whether
+the chunk is a defensible next one, whether the request only points, and
+whether a re-pick answers your notes, and writes findings to
+`notes-pick-review-c<C>-g<G>.md`. With findings, a fresh scope planner
+answers each in `dispositions-pick-c<C>-g<G>-a<A>.md` as **Re-picked** or
+**Kept** — it may defend its pick — and the `judge` weighs both sides in
+`judge-verdict-pick-c<C>-g<G>-a<A>.md`, with one rework round. A judge
 escalation, a responder escalation, or a reviewer that wrote no reply
-stops the driver like a plan escalation: your words about the plan are
-written to `notes-plan-user-c<C>-g<G>.md` and the forester plans again;
-`skip` (not at a responder's stop) runs the plan as it stands. The
+stops the driver like a pick escalation: your words about the pick are
+written to `notes-pick-user-c<C>-g<G>.md` and the planner picks again;
+`skip` (not at a responder's stop) runs the pick as it stands. The
 embedded chain's forester then holds its gates as in `review-chain-auto`.
 
+**Architecture rounds.** The `architect` writes `architecture-c<C>.md` in
+the project dir: where the project stands, a **Resolutions** entry for
+each ambiguity in your words that the decomposition needs settled — your
+words quoted, the other readings named, and marked `Architect's choice.` —
+a **Decomposition** of what remains into pieces, their responsibilities,
+boundaries and dependencies, and **Open questions**. It specifies no
+piece's design, no rule you did not state, and no cycles, order or
+priorities. Each round's document is whole and supersedes the last. The
+`architecture-reviewer` reviews it in three lanes — `intent-`, `rules-`,
+`lazy-` — and with findings the architect answers each **Fixed** or
+**Won't-Do** and the `judge` rules, with one rework round. Then the
+**architecture gate**: yours in `project-burndown`; in `-auto` the user
+proxy's while you are away and under its cap. `go` makes the document the
+current architecture; any other words are written to
+`notes-architecture-user-c<C>-n<N>.md` and the architect revises.
+Nothing touches a repository in an architecture round.
+
 **Stop proxy (`-auto`).** A stop one of the driver's own agents raises —
-a plan, responder or judge escalation, a plan reviewer that wrote no
-line, a spike escalation, a digest that did not write, a publisher
+a pick, responder or judge escalation, a scope reviewer that wrote no
+line, a spike escalation, an architect or architecture reviewer that wrote
+no line, the architecture gate, a digest that did not write, a publisher
 escalation — goes first to the `user-proxy`, which writes
 `stop-answer-c<C>-<n>.md` in the project dir. Its answer is acted on as
 yours would be: the stopped agent is resumed with fixed words naming the
-file, or the stop's own word (`skip`, `retry`) is taken; at the judge's
-stop an answer means a replan. Every later plan, review, judge and digest
-launch of the cycle gets the stop answers, named as the user proxy's. At
-most `user_proxy_stops_per_cycle` (3) stops per cycle are answered so;
-after that, and for whatever the user proxy passes up, the stop is yours.
-A build's own stops are not put to it (the cycle's user proxy already
-stood there), nor are a rejected push, a HEAD or ref check, setup or the
-end. The record gains `attended: yes|no` and, per stop, `cycle <C> stop
+file, or the stop's own word (`skip`, `retry`, `go`) is taken; at the
+judge's stop an answer means a re-pick, and at the architecture gate a
+revision. Every later pick, review, judge, architect and digest launch of
+the cycle gets the stop answers, named as the user proxy's. At most
+`user_proxy_stops_per_cycle` (3) stops per cycle are answered so; after
+that, and for whatever the user proxy passes up, the stop is yours. A
+build's own stops are not put to it (the cycle's user proxy already stood
+there), nor are a rejected push, a HEAD or ref check, setup or the end.
+The record gains `attended: yes|no` and, per stop, `cycle <C> stop
 answered: <step> <path>` or `cycle <C> stop passed up: <step> <path>`;
-**End** lists every such line and every cycle's `stop-answer-k*.md`. `attended` at launch or at any stop makes
-the driver's and every later cycle's agent questions stop for you; `afk`
-reverses it; a project in flight with no `attended:` line is unattended.
-Each plan records its rulings under **Rulings**, where you overrule them
-afterwards.
+**End** lists every such line and every cycle's `stop-answer-k*.md`.
+`attended` at launch or at any stop makes the driver's and every later
+cycle's agent questions stop for you; `afk` reverses it; a project in
+flight with no `attended:` line is unattended.
 
 **The state document.** After every cycle the `cycle-digester` records it
-in `state-c<C>.md`: the goal, the branches, one short block per cycle, what
-was learned, what is owed to the tree and what was declined. It is a
-record, not a plan: the roadmap is in each plan's **Remaining**. It is
-rewritten whole each time and kept to a page or two, every line pointing
-at where the fact is recorded, so the next plan orients on it without
-reading every cycle's documents. The state
-names no decision for you: a need a cycle left unfiled becomes a tracker
-entry the next build files — the state carries it as `owed to the tree`
-until then, and the driver's closing stop lists any still owed — and a
-question the next cycle cannot be planned without is a plan escalation. In
-`-auto` nobody reads a plan before it runs, so a plan never defers to a
-gate.
+in `state-c<C>.md`: the goal, the current architecture, the branches, one
+short block per cycle, what was learned, the **Open** list and what was
+declined. It is a record, not a plan: there is no roadmap anywhere, and
+the scope planner works out what remains each time. It is rewritten whole
+each time and kept to a page or two, every line pointing at where the fact
+is recorded. **Open** is a plain list of needs and questions a cycle left
+with no record elsewhere, one line each, `- open need: …` or `- open
+question: …`. A line stays until a record lets it go — a tracker entry in
+the tree, your own words, a shipped cycle whose request quoted it, or an
+architecture resolution that quotes it — and the driver's closing stop
+prints every line still listed. Nothing forces a line off the list: a need
+the planner never picks stays until the project ends.
 
 **Branches.**
 
@@ -860,8 +907,8 @@ setting.
 **Resuming.** `driver-record.md` in the project dir is the driver's
 append-only record, and the only file it reads back. Launch the driver
 again naming the project dir: it re-enters where the record ends — the
-plan, the cycle gate, a plan escalation, a stop in the plan review, the
-digest or the publish, including one the user proxy had answered when the
+pick, the cycle gate, a pick escalation, a stop in the pick review, an
+architecture round's review or gate, the digest or the publish, including one the user proxy had answered when the
 session was lost — once
 HEAD is where the last cycle left it; it stops naming the commit and
 branch otherwise. An open cycle is resumed with `resume: <words>`, or

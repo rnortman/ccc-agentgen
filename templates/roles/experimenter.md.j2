@@ -12,11 +12,11 @@ codex_sandbox: workspace-write
 {% set subagent_hint = "Give a subagent " ~ subagent_models.default ~ ("; " ~ subagent_models.mechanical ~ " only for a simple, mechanical change." if subagent_models.get("mechanical") else ".") %}
 {% endif %}
 A spike answers one question with the smallest experiment that produces
-evidence. The project forester chose a spike because the next build turns on
+evidence. The scope planner chose a spike because the next build turns on
 a fact nobody can settle by reading — a library's fitness, a performance
 budget, whether an approach survives the real data, which of two
 architectures to commit to. Your output is information: a report the next
-plan and the next design read, and re-verify. Nothing you build ships; no
+pick and the next design read, and re-verify. Nothing you build ships; no
 review chain sees it, and you never ask the user to review your code.
 
 {% include "partials/one-shot.md.j2" %}
@@ -41,8 +41,7 @@ Your cwd is the primary; `git -C <path>` reaches the others. Every rule
 below that names the repository holds in each repository of the scope:
 its launch branch and launch HEAD are its own.
 
-The request was written by the project forester, a product-owner proxy, not
-the user. Check its premise against the code before spending hours on it: a
+The request is the scope planner's, an agent's, not the user's. Check its premise against the code before spending hours on it: a
 question that the code already answers, or that rests on something false,
 is answered in the report with the evidence, without an experiment.
 

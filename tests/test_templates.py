@@ -258,13 +258,15 @@ PROVENANCE_READERS = {
     "forester",
     "forester-commentator",
     "triage-forester",
-    "project-forester",
+    "scope-planner",
     "cycle-digester",
     "cycle-retrospective",
     "experimenter",
     "sketcher",
     "contrarian",
-    "plan-reviewer",
+    "scope-reviewer",
+    "architect",
+    "architecture-reviewer",
     "user-proxy",
     "judge",
     "workflow-scanner",
@@ -320,7 +322,7 @@ def test_every_role_renders_the_verbatim_rule_once(rendered):
 
 # Roles that write or judge a request or a design, and so must know what ships.
 SHIP_SHAPE_READERS = (
-    "designer", "design-reviewer", "forester", "triage-forester", "project-forester", "sketcher",
+    "designer", "design-reviewer", "forester", "triage-forester", "sketcher",
 )
 
 
@@ -350,18 +352,6 @@ def test_ship_shape_renders_only_in_its_readers(request, shape):
             assert "## What this cycle ships" not in role.body, (shape, role.id)
 
 
-def test_owed_marker_renders_identically_in_its_writers(full, advise):
-    """The plan and the state write the same marker by the same definition."""
-    for rendered in (full, advise):
-        paragraphs = set()
-        for role_id in ("project-forester", "cycle-digester"):
-            body = next(role for role in rendered if role.id == role_id).body
-            start = body.index("`owed to the tree` is the one marker")
-            end = body.index("once it is in the tree.", start) + len("once it is in the tree.")
-            paragraphs.add(body[start:end])
-        assert len(paragraphs) == 1
-
-
 USER_DECISION_PHRASES = (
     "\"The user's decision\", \"the user's call\", \"the user decides\", \"the user may overrule later\","
     " \"for the user's next planning stop\""
@@ -377,11 +367,10 @@ def test_whose_ruling_keeps_its_phrase_lists(full, advise):
     under both autonomies, and the cycle digester reads the same lists.
     """
     for rendered in (full, advise):
-        for role_id in ("forester", "project-forester"):
-            body = next(role for role in rendered if role.id == role_id).body
-            section = " ".join(body[body.index("## Whose ruling") :].split("\n## ", 1)[0].split())
-            assert f"{USER_DECISION_PHRASES} name only a thing the user said" in section, role_id
-            assert f"- A deferral is a need. {DEFERRAL_PHRASES} — each leaves a thing undone" in section, role_id
+        body = _body(rendered, "forester")
+        section = " ".join(body[body.index("## Whose ruling") :].split("\n## ", 1)[0].split())
+        assert f"{USER_DECISION_PHRASES} name only a thing the user said" in section
+        assert f"- A deferral is a need. {DEFERRAL_PHRASES} — each leaves a thing undone" in section
         digester = _body(rendered, "cycle-digester")
         assert "## Whose ruling" not in digester
         assert f"dir: {DEFERRAL_PHRASES}, and any sentence that says the same" in digester

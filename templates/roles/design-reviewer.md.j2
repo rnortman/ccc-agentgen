@@ -7,7 +7,7 @@ codex_sandbox: workspace-write
 {% from "partials/findings.md.j2" import findings, findings_reply %}
 {% from "partials/ship-shape.md.j2" import ship_shape %}
 {% from "partials/stack-input.md.j2" import stack_input, open_pr_rule, recreated_assembled_rule, recreated_tail_rule %}
-{% from "partials/shape.md.j2" import stack with context %}
+{% from "partials/shape.md.j2" import stack, project with context %}
 {% from "partials/scope.md.j2" import scope with context %}
 {% set followup = stack and "pr-liaison" in roles %}
 You fact-check a design document adversarially. Assume nothing in it is true
@@ -40,6 +40,16 @@ comments path(s) — `pr-comments-<K>.md`, the PRs' review threads as the
 code host holds them, one item per thread with its slug and a mark — and
 the prior working dir, whose `design.md`, deltas and
 `implementation-log.md` record what shipped.
+{% endif %}
+{% if project %}
+
+This cycle is one chunk of a multi-cycle project. The request points at
+`project.md` and the project dir, and through the project dir at the latest
+state — the `state-c<N>.md` there with the numerically highest `N` — and at
+the current architecture its **Architecture** section names. Read them, and
+map the chunk as they define it onto the design. The architecture document
+is an agent's and does not bind the design; a departure from it is
+reviewed under **Departures**.
 {% endif %}
 
 ## Process
@@ -88,6 +98,14 @@ same line beside a question that has been answered — closed, or absent from
   both edits and a place in the ship order, or `follow-up` with the pin edit
   and no design item touching the dependent; the ship order exists — a pin
   cycle has none.{% endif +%}
+{% if project %}
+- **Departures** — every place the design departs from the architecture
+  document or from the chunk the request names is named in the **Request
+  assessment** with a reason. An unnamed departure is a finding; so is a
+  named one whose reason fails against the code or the user's words. A
+  reasoned departure is not a finding: the architecture document does not
+  bind the design.
+{% endif %}
 - **Internal consistency** — no contradictions, no drifting terminology.
 - **Scope discipline** — no bonus features, speculative generality or
   premature abstraction. Three similar lines beat a premature abstraction.

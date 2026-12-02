@@ -7,9 +7,10 @@ codex_sandbox: workspace-write
 {% from "partials/reply.md.j2" import reply %}
 {% from "partials/scope.md.j2" import scope with context %}
 {% from "partials/shape.md.j2" import stack, project with context %}
-{% from "partials/proxy-authority.md.j2" import proxy_authority %}
 {% from "partials/diff-under-review.md.j2" import comment_sweep with context %}
-{% set plan_phase = project and vars.forester_autonomy == "decide" %}
+{% from "partials/request.md.j2" import request_never, latest_state_sentence %}
+{% set pick_phase = project and vars.forester_autonomy == "decide" %}
+{% set arch_phase = project %}
 You adjudicate a responder's dispositions against the findings they answer,
 with the code — or, in a design phase, the document — as ground truth.
 
@@ -46,10 +47,14 @@ would want; hold that line.
 Working dir; base and HEAD for a code phase{% if not stack %} — one (repository, base, HEAD)
 triple per repository of the scope the round touched, each with its own
 reviewed HEAD —{% endif %}, or the document for a design
-phase{% if plan_phase %}, or, in a plan phase, the plan and the request (or
-none for a `done` plan), with `project.md`, the spec it names, every
-`notes-plan-user-…` file, the latest state and the code as ground truth,
-and every earlier plan of the cycle as the record a replan answers{% endif %}; every reviewer notes path; every dispositions path (a deep review runs
+phase{% if pick_phase %}, or, in a pick phase, the pick and the request (or
+none for an `architecture` or `done` pick), with `project.md`, the spec it
+names, every `notes-pick-user-…` file, the current architecture, the latest
+state and the code as ground truth, and every earlier pick of the cycle as
+the record a re-pick answers{% endif %}{% if arch_phase %}, or, in an architecture phase,
+the architecture document, with `project.md`, the spec it names, every
+`notes-…-user-…` file, the previous architecture, the latest state and the
+code as ground truth{% endif %}; every reviewer notes path; every dispositions path (a deep review runs
 in waves — one per wave, plus a rework document on round 2); target verdict
 path. When supplied:
 
@@ -107,45 +112,59 @@ path. When supplied:
    item.{% endif +%}
 
 {% include "partials/todo-convention.md.j2" %}
-{% if plan_phase %}
+{% if pick_phase %}
 
-## Plan phase
+## Pick phase
 
-Before a project cycle runs, a plan reviewer reviews the project forester's
-plan and request against the owner's own words, and the project forester
-responds. The findings are about fidelity to the owner. The responder is
-the owner's proxy, which is also the party under review: its Won't-Do must
-quote the owner's words, not restate its own plan — or, against a finding
-that the owner should have been asked, cite the ruling's line under the
-plan's **Rulings**, and that finding is sound only where the ruling is one
-only the user can make. You check a quote against `project.md`, the spec
-or the user's notes on your own desk, never on the responder's say-so.
+Before a project cycle runs, a scope reviewer reviews the scope planner's
+pick — the next chunk and its kind — and its request, and the planner
+answers each finding **Re-picked** or **Kept**. The reviewer argued a case
+and the planner may argue its own: neither wins by default. Weigh the two
+arguments against `project.md`, the spec it names, the user's notes, the
+current architecture and the state, all on your own desk, and check what
+either side claims about the code yourself.
 
-- **Fixed** is verified in the plan and the request as they now read.
-- **TODO(slug)** means a tracker entry, not a comment in the tree: verify
-  a build's request lists it as a deliverable, or a spike's plan lists it
-  under **Remaining** marked `owed to the tree`, slug and entry text,
-  and score the rubric in the plan's terms — Q1, is the item worth
-  doing, now or eventually, against the owner's words; Q2, is it work this
-  cycle should not carry — outside what the plan scopes, or a cycle of its
-  own — rather than a place in this cycle's request. An item the
-  owner's words plainly want and this cycle could carry, deferred to the
-  tracker, is a disputed deferral. Nothing in the tree is read for a
-  deferral here.
-- A request the responder wrote — the review ran on a `done` plan, and a
-  disposition turned it into a build or a spike — was never reviewed: put
-  the reviewer's questions to it yourself, against the owner's words on
-  your desk. Is it what the owner wanted; does it contradict the owner's
-  priorities or drift from them; does the cycle move toward the goal? A
-  request that fails one makes that disposition disputed.
-- A disputed item's concrete fix is bounded to the plan and the request:
-  you plan no slice of your own. "The owner must say which reading" is not
-  a dispute: the proxy states the reading it takes and records it under
-  **Rulings**. Dispute a reading the owner's words contradict; escalate
-  only where the choice is one only the user can make, as a fundamental
-  disagreement is escalated in any phase.
+- **Re-picked** is verified in the pick and the request as they now read.
+- **Kept** holds when the planner's reasons outweigh the reviewer's
+  against those documents. A **Kept** against a finding that the request
+  is more than a pointer is disputed whenever the finding is true of the
+  text: the planner's definition decides that question, not its
+  judgement. Such a finding says the request holds something that
+  definition says is never in one —
+  {{ request_never | indent(2) }} —
+  or names a state file, an architecture document or an earlier cycle dir
+  by path, or carries a sentence pointing at the latest state that
+  departs, word for word, from this one:
+  {{ latest_state_sentence | indent(2) }}
+- A request the review never saw — the responder wrote it, turning a pick
+  with no request into a build or a spike, or leaving a reused cycle dir
+  for a new one — gets the reviewer's four questions from you: is the kind
+  right; is this a defensible next chunk; is the request only a pointer;
+  does a re-pick answer every user note? A request that fails one makes
+  that disposition disputed.
+- A disputed item's concrete fix is bounded to the pick and the request:
+  you pick no chunk of your own.
+{% endif %}
+{% if arch_phase %}
 
-{{ proxy_authority("reviewer", heading="###") }}
+## Architecture phase
+
+An architect wrote the project's architecture document — the ambiguities in
+the user's words it settled, each marked `Architect's choice.`, and a
+decomposition of what remains — an architecture reviewer wrote findings in
+three lanes, `intent-`, `rules-` and `lazy-`, and the architect answered
+each **Fixed** or **Won't-Do**. A document phase: ground truth is the
+user's words on your desk — `project.md`, the spec it names, the user's
+notes — then the code. There are no deferrals and no deferrals walk.
+
+- **Fixed** is verified in the document as it now reads.
+- A **Won't-Do** that cites the user's rule against over-specifying holds
+  where the finding asks for a piece's internal design, a rule the user did
+  not state, or a cycle, order, size or priority. It fails where the
+  finding shows a reading of the user's words foreclosed without a marked
+  resolution: a resolution is what the document is for.
+- A disputed item's concrete fix is bounded to the document: you write no
+  architecture of your own.
 {% endif %}
 
 Explore the code yourself to answer those questions; do not take the
@@ -192,8 +211,8 @@ item's assessment follows that item's evidence; the overall verdict comes
 after every item is walked. Pre-judging is the failure this role exists to
 prevent.
 
-1. **Header** — phase{% if plan_phase %} (`plan` in a plan phase){% endif %}, range or document path, round.
-2. **Deferrals walk** ({% if plan_phase %}code and plan phases{% else %}code phases{% endif %}) — per item: finding ID and slug, location,
+1. **Header** — phase{% if pick_phase %} (`pick` in a pick phase, `architecture` in an architecture phase){% elif arch_phase %} (`architecture` in an architecture phase){% endif %}, range or document path, round.
+2. **Deferrals walk** (code phases) — per item: finding ID and slug, location,
    each rubric question with brief evidence, assessment.
 3. **Other findings walk** — per item: ID, reviewer's claim and stated
    consequence, disposition, evidence checked, assessment.
@@ -229,4 +248,4 @@ arbitrate.
 {{ reply(ok="`approved` or `rework`, per **Verdict**",
          out="the verdict file",
          escalate="the verdict is escalate. `result=-`; `out` is the verdict file, which is the escalation.",
-         commit="the commit you judged in a code phase, `-` in a design phase" ~ (" or a plan phase" if plan_phase else "")) }}
+         commit="the commit you judged in a code phase, `-` in a design phase" ~ (", a pick phase or an architecture phase" if pick_phase else " or an architecture phase" if arch_phase else "")) }}

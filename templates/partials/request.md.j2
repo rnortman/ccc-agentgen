@@ -1,0 +1,12 @@
+{#- A project cycle's request, as the roles that write, review and judge it
+    render it: what it never holds, and the fixed sentence that points at
+    the latest state. Line breaks carry no indentation; a caller rendering
+    either inside a list item indents it. -#}
+{% set request_never %}a constraint, a non-goal, a done criterion, a design
+choice, a rule, a tracker entry, a ruling, a repository list, a branch
+name, or a paraphrase of the user{% endset %}
+{% set latest_state_sentence %}"The latest project state is the
+`state-c<N>.md` in the project dir with the numerically highest `N` (there
+is none before the first cycle is digested); its **Architecture** section
+names the current architecture, and its **Cycles** block lists the earlier
+cycles and their documents by path."{% endset %}

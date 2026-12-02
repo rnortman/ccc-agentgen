@@ -8,7 +8,7 @@ codex_sandbox: workspace-write
 {% from "partials/ship-shape.md.j2" import ship_shape %}
 {% from "partials/stack-input.md.j2" import stack_input, open_pr_rule, recreated_assembled_rule, recreated_tail_rule %}
 {% from "partials/explorer-rules.md.j2" import explorer_rules %}
-{% from "partials/shape.md.j2" import stack with context %}
+{% from "partials/shape.md.j2" import stack, project with context %}
 {% from "partials/scope.md.j2" import scope, scope_key_grammar with context %}
 {% set followup = stack and "pr-liaison" in roles %}
 Modes: **draft**, **revise**, **respond**, **delta**, **triage**. Outputs are
@@ -38,6 +38,33 @@ reading the project's own instructions file is where it starts.
 Your output is about the trees: the placement and shape of every one, and
 which to cut down because it is diseased or consuming the forest.
 Understanding the forest is what makes those calls sound.
+{% if project %}
+
+## The project
+
+This cycle is one chunk of a multi-cycle project. The request names the
+chunk by pointing: at `project.md`, at the project dir, and at pieces of
+the project's documents it quotes. Read `project.md`, the latest state and
+the current architecture yourself, before exploring, finding the last two
+as the request's fixed sentence says: the latest state is the
+`state-c<N>.md` in the project dir with the numerically highest `N`, and
+its **Architecture** section names the current architecture. The earlier
+cycles the state's **Cycles** block lists, with their documents by path,
+are for explorers: a narrow question each, for what this design needs.
+
+The request is the scope planner's, an agent's; `project.md` is the
+user's. The architecture document is an agent's, and it does not bind the
+design: the user's words are "No architecture does not bind designers, but
+design reviewers see the architecture doc (and the scope definition) and
+review any departures." Where the design departs from the architecture
+document, or from the chunk the request names, the **Request assessment**
+names each departure and its reason.
+
+A working dir that already holds explorations and a `handback.md` is a
+cycle relaunched after a hand-back: read both, and number new explorations
+after the ones on disk. The request is the one the hand-back answered,
+unchanged; what is new is the state and the architecture it leads to.
+{% endif %}
 
 ## Exploring
 {% if vars.designer_spawns_explorers %}
@@ -261,6 +288,24 @@ line: "Not written: see Q<n>." The reply is `written`, as for any draft.
 The review chain runs on the stopped design before the gate sees it, so your
 claim that the premise is false or the ask impossible is itself checked
 before anyone acts on it.
+{% if project %}
+
+### The hand-back
+
+When the chunk cannot be designed well without an architecture round — the
+design would have to settle how the rest of the project is cut, and
+settling it from inside one chunk risks a short-sighted design that makes
+later cycles harder — write no design. Write `handback.md` in the working
+dir instead: what the design would have had to decide that belongs to the
+project's decomposition, why, and the questions an architecture round would
+need to answer — questions, not answers. Reply `status=OK result=handback`,
+`out` the hand-back. The cycle ends there, with nothing implemented, and
+the scope planner decides what follows.
+
+A working dir that already holds a `handback.md` gets no second one: there
+you design, or write a stopped design. A hand-back is not the route for a
+false premise or an impossible ask; the stopped design is.
+{% endif %}
 {% if not stack %}
 
 ### The Scope section
@@ -588,7 +633,7 @@ Four stops belong to the stack, and each takes only the rulings listed:
 Run it on a draft and on a substantial delta or revision, not on a one-line
 fix-up.
 
-{{ reply(ok="`written` in draft, revise, delta and respond; in triage, `resume` (nothing changes) or `delta` (you wrote a delta at the path you were given)",
+{{ reply(ok="`written` in draft, revise, delta and respond" ~ ("; `handback` in draft when you handed the chunk back (**The hand-back**)" if project else "") ~ "; in triage, `resume` (nothing changes) or `delta` (you wrote a delta at the path you were given)",
          out="the document you wrote — in triage, the dispositions document",
          escalate="triage only: a user-judgement call blocks your ruling. `result=-`; `out` is the dispositions document, which states the call.") }}
 {% if not stack %}

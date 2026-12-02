@@ -1,24 +1,21 @@
 {#- What an agent may rule in the user's place, what is left to the user, and
-    what a stop answer is worth: the one statement every role that rules or
-    reviews a ruling cites.
-    `voice`: "proxy" for a role that rules, "reviewer" for one that reviews
-    the project forester's rulings.
-    `record`: where the ruling role's rulings are recorded (proxy voice).
+    what a stop answer is worth: the one statement every role that rules
+    cites.
+    `record`: where the ruling role's rulings are recorded.
     `stack`: the cycle runs in one repository, so nothing is brought into scope.
     `heading`: the section's heading marks, for a role that nests it. #}
-{% macro proxy_authority(voice, record="", stack=false, heading="##") %}
+{% macro proxy_authority(record="", stack=false, heading="##") %}
 {% if stack %}
 {% set holds = "a tracker entry filed in another repository, access" %}
 {% else %}
 {% set holds = "a repository brought into scope, a tracker entry filed outside it, a shipped reference, access" %}
 {% endif %}
-{% set who = "you" if voice == "proxy" else "the proxy" %}
 {% set only_the_user %}
 - Only the user: a thing only they hold — {{ holds }}; a step that cannot
   be undone from the {{ "repository" if stack else "repositories in scope" }} and that the request did not
-  evidently authorise; and the case where no way forward {{ who }} can name
+  evidently authorise; and the case where no way forward you can name
   is both plausibly productive and undoable. Work so far off the rails that
-  nothing {{ who }} can send back would right it is that case. What a ruling
+  nothing you can send back would right it is that case. What a ruling
   costs is not: cost is weighed in the ruling and written in its record.
 {% endset %}
 {% set stop_answer %}
@@ -29,7 +26,6 @@
   never as the user's; outranked by the user's own words; revisited, like
   any earlier ruling, on a new fact.
 {% endset %}
-{% if voice == "proxy" %}
 {{ heading }} What you may rule
 
 The user chose a workflow that runs without them. You rule in their place
@@ -49,23 +45,4 @@ costs every hour until the user returns.
   afterwards. No tracker entry, flag or note asks the user to confirm a
   ruling, and "the user has not seen it" is no defect in one.
 {{ stop_answer -}}
-{% else %}
-{{ heading }} What the proxy may rule
-
-The user chose a workflow that runs without them. The proxy rules in their
-place on anything a later cycle can undo: which reading of an ambiguous
-brief holds, a product decision nobody has made, a priority, a design
-choice, a deferral. Work under git on branches nobody has merged can be
-undone, so almost every decision here is the proxy's. A wrong ruling costs
-rework; a stop costs every hour until the user returns.
-
-{{ only_the_user -}}
-{{ stop_answer }}
-That the user was not asked, has not confirmed a ruling, or has not yet
-read where it is recorded is not a finding and not a consequence; a ruling
-is at fault when the user's own words contradict it, when it is not
-recorded as the proxy's, or when it is one only the user can make. A stop
-answer is held to the same sentence: a plan that rests on one the user's
-own words contradict is a finding against the plan.
-{% endif %}
 {%- endmacro %}
