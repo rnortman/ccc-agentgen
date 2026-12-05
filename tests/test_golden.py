@@ -919,6 +919,9 @@ def test_cycle_digester_scaffolding(builds):
             flat = " ".join(body.split())
             for phrase in (
                 "7. **Declined** — a list of *decisions*",
+                "An entry closes the one thing its record was about and is no wider than the record's own"
+                " words: what the user said at one stop declines the thing that stop put to them, entered with"
+                " what they were answering, and is no rule for later cycles unless the words say so.",
                 "Project work outside the cycle's chunk is not a deferral: it is what remains, which the"
                 " scope planner works out each time, and it needs no record.",
                 'Part of the chunk itself that the design declined, narrowed or left "if the user wants'
@@ -3466,6 +3469,16 @@ def test_user_proxy_answers_unless_only_the_user_can(builds):
             ]
             assert order == sorted(order), where
             assert "You spawn no explorers and read no code beyond a tree you fix." in flat, where
+            assert (
+                "take the cheaper reading, drop the contested item into a tracker entry, send the design back"
+                " with a direction, or a reply word, for what the table says it does."
+            ) in flat, where
+            assert "leaves the item behind" not in flat, where
+            assert "- the reply words on the table, where the prompt lists any;" in flat, where
+            assert (
+                "Where the prompt lists reply words and what one of them does is your answer, rather than a"
+                " ruling for the agent that stopped, `result` is that word, copied from the prompt"
+            ) in flat, where
             assert SPAWNING_PARTIAL_SENTINEL not in body, where
             assert "never at a `notes-…-user-…` path" in flat, where
             for section in ("**Stop**", "**Answer**", "**Undo**", "**For the user**"):
@@ -3648,7 +3661,8 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
                 "A gate stop: + the gate's mode, + the forester's ruling path, named as the escalation",
                 "A direct stop: + the words \"direct stop\", + the lines the stop surfaces, verbatim,"
                 " + its document, where it has one.",
-                "the target joins the stop answers; proxy answers += 1; `orch=` → **Instructions for you**.",
+                "`answered` → `orch=` → **Instructions for you**; then the target joins the stop answers;"
+                " proxy answers += 1.",
                 "at a design or triage gate `G` = 1",
                 "id the escalated gate's id followed by `-s<K>`",
                 "A direct stop: the step that stopped, again.",
@@ -3709,16 +3723,22 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
 
 
 PROJECT_STOP_TABLE = (
+    "| Step | Stop | `answered`, and these words, with what each does |",
     "| pick | 2b, pick `ESCALATE`, missing line or failed `out` check | — |",
-    "| review | 2c.1, reviewer wrote no line | skip |",
+    "| review | 2c.1, reviewer wrote no line | `skip`: the cycle runs on the pick and the request as they now"
+    " read |",
     "| respond | 2c.2, respond `ESCALATE`, missing line or failed `out` check | — |",
-    "| judge | 2c.3, judge `ESCALATE`, missing line, round-2 `rework` | skip |",
-    "| build | 3, build `ESCALATE` or missing line | skip |",
-    "| spike | 3, spike `ESCALATE` or missing line | skip |",
-    "| digest | 4, digest not `written` | retry |",
-    "| publish | 5, publisher `ESCALATE` or missing line | retry, skip |",
-    "| arch-review | 3, architect or architecture reviewer wrote no line | skip |",
-    "| architecture | 3, architecture gate | go |",
+    "| judge | 2c.3, judge `ESCALATE`, missing line, round-2 `rework` | `skip`: the cycle runs on the pick and"
+    " the request as the responder left them |",
+    "| build | 3, build `ESCALATE` or missing line | `skip`: the cycle is abandoned, nothing shipped; refused"
+    " unless every repository is back at its pre-cycle HEAD and branch |",
+    "| spike | 3, spike `ESCALATE` or missing line | `skip`: the spike is abandoned, as a build is |",
+    "| digest | 4, digest not `written` | `retry`: the digester is launched again |",
+    "| publish | 5, publisher `ESCALATE` or missing line | `retry`: this repository's publisher is launched"
+    " again; `skip`: it stays unpublished and the next is taken |",
+    "| arch-review | 3, architect or architecture reviewer wrote no line | `skip`: the architecture gate, on"
+    " the document as it stands |",
+    "| architecture | 3, architecture gate | `go`: the next cycles build on the document |",
 )
 
 
@@ -3742,7 +3762,13 @@ def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
         cap = variant.vars["user_proxy_stops_per_cycle"]
         for phrase in (
             f"when **attended** is `no` and `P` is below {cap}",
-            "+ every `stop-answer-c*.md` in the project dir, + the stop's reply words from the table",
+            "+ every `stop-answer-c*.md` in the project dir, + the stop's table row, verbatim, + target",
+            "the launch prompt carries the row as it stands here.",
+            "A table word → that stop's route for the word, its checks included; a check that fails stops"
+            " for the user as written.",
+            "every HEAD, tree and ref check",
+            "- `ESCALATE`; a missing or unparsable line or a word the table does not list for this stop, after"
+            " **Ask again**; an unrecovered launch → append `cycle <C> stop passed up: <step> <target>`",
             # The file ordinal counts every stop put to the user proxy, the cap
             # counts answers: a passed-up stop's file is never overwritten.
             "target `<project dir>/stop-answer-c<C>-<n>.md`, `n` one more than the record's"
@@ -3759,6 +3785,8 @@ def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
         ):
             assert phrase in stop, f"{where}: {phrase}"
         assert "the cycle's own user proxy stood there" not in stop, where
+        assert "reply words from the table" not in stop, where
+        assert "as they stand here" not in stop, where
         for step in ("pick", "review", "respond", "judge", "build", "spike", "publish", "arch-review", "architecture"):
             assert f"**Stop proxy** (`{step}`); its stop: STOP" in flat, f"{where}: {step}"
         assert "Anything else → **Stop proxy** (`digest`); its stop, and an unrecovered launch's: STOP" in flat
@@ -3976,7 +4004,7 @@ def test_project_pick_is_reviewed_before_it_runs(builds):
         assert "`rework` on round 2 is a missing status line" in judge, where
         assert "review escalated: judge <target>`" in judge, where
         assert "`skip` → step 2d" in judge, where
-        assert "The judge is never resumed" in judge, where
+        assert "The judge is never resumed with the user's words" in judge, where
         route = _between(flat, "d. **Route the pick**", "3. **Run the cycle.**")
         assert (
             "- `build`, `spike` or `architecture` → append `cycle <C> picked: <kind> <pick path> request"
@@ -6043,7 +6071,7 @@ def test_every_orchestrator_writes_the_audit_link(builds):
             setup = _section(body, "### Setup")
             assert "Then run **Audit link**." in setup, where
             flat = " ".join(body.split())
-            assert "**Four write exceptions, all pure transcription:**" in flat, where
+            assert "**Five write exceptions, all pure transcription:**" in flat, where
             assert "appended unchanged to `audit-link.txt`" in flat, where
             assert "append-only logs (`audit-link.txt` among them)" in flat, where
             assert "`audit-link.txt` (append-only, one line per orchestrator turn" in flat, where
@@ -6216,7 +6244,15 @@ def test_orchestrator_reads_instructions_written_for_it(builds):
             where = f"{stem}/{name}"
             flat = " ".join(body.split())
             section = _section(body, "### Instructions for you")
-            assert f"`wc -c < <path>` prints at most {limit} → read it, once." in section, where
+            assert f"`wc -c < <path>` prints at most {limit} → read it, once per reply." in section, where
+            assert "The file is checked whole before any item is carried out." in section, where
+            assert (
+                "carry out nothing and **Ask again** to its author, the rule being this section's moves and"
+                " this list, the refused items named by number. A second refusal, or an author you did not"
+                " launch"
+            ) in section, where
+            assert ("a parent's user proxy, whose path arrives in the parent's fixed words" in section) == proxy
+            assert "carry out nothing further" not in section, where
             assert "the target you handed, or the one a parent's fixed words name" in section, where
             assert "route the reply as that role's `ESCALATE`, the instructions path added" in section, where
             assert ("`attended` or `afk`" in section) == proxy, where
@@ -6300,7 +6336,7 @@ def test_orchestrator_routes_a_stop_no_section_names(builds):
                 " `status=ESCALATE`, `out` that file.",
             ):
                 assert phrase in triage, f"{where}: {phrase}"
-            assert "Four write exceptions" in flat, where
+            assert "Five write exceptions" in flat, where
             assert (
                 "git or command output you ran, copied unchanged into `commit-failure-<K>.md` (**Commit"
                 " failure**) or `stop-facts-<K>.md` (**Triage**)"
@@ -6358,11 +6394,13 @@ def test_project_driver_reads_instructions_from_its_user_proxy(builds):
                 "**Instructions.** The launch also carries the target"
                 " `<project dir>/for-orchestrator-stop-answer-c<C>-<n>.md` and names its reader: at `build`,"
                 " the stopped orchestrator; at every other step, you.",
-                f"`wc -c < <path>` prints at most {limit} → read it once",
+                f"`wc -c < <path>` prints at most {limit} → read it once per reply.",
+                "The file is checked whole before any item is carried out; then its numbered items are"
+                " carried out in order, before `result` is routed",
                 "`orch=-` → nothing to read.",
                 "`orch=<that path>` on a `status=OK` line at any step but `build` → the one artifact you read",
                 "Any other path, a longer file, an item you cannot carry out, or at `build` that path beside a"
-                " table word → the stop passed up, as above.",
+                " table word → **Ask again** first, nothing carried out; then the stop passed up, as above.",
                 "at `build` when the reply carries `orch=` naming that target",
                 FIXED_WORDS_FIRST,
                 FIXED_WORDS_SECOND,
@@ -6406,9 +6444,14 @@ def test_burndown_driver_puts_unit_stops_to_the_user_proxy(builds):
                 "`answered` at `unit` → `P` += 1; `ccc resume <session id> " + FIXED_WORDS_FIRST,
                 FIXED_WORDS_SECOND,
                 "you open neither file. HEAD again; route by step 4.",
-                "| unit | 4, orchestrator `ESCALATE` or missing line | skip |",
-                "| incomplete | 4, `attempt-close` printed `incomplete` | skip |",
-                "`answered` at `incomplete` resumes nobody: routed as anything else.",
+                "+ the ADR dir and its `request.md`, + the stop's table row, verbatim, + every stop answer path",
+                "| Step | Stop | `answered`, and these words, with what each does |",
+                "| unit | 4, orchestrator `ESCALATE` or missing line | `skip`: the unit is abandoned and its"
+                " entries left out of this run |",
+                "| incomplete | 4, `attempt-close` printed `incomplete` | `skip`: the unit's entries are left"
+                " out of this run; no follow-up |",
+                "- `ESCALATE`, an unrecovered launch, or anything else after **Ask again** → the stop as written",
+                "`answered` at `incomplete` resumes nobody: routed as anything else, after **Ask again**.",
                 "the orchestrator's `gate`, an unrecovered launch, every tool failure, the select stops",
             ):
                 assert phrase in stop, f"{where}: {phrase}"
@@ -6455,3 +6498,71 @@ def test_parent_drivers_send_one_set_of_fixed_words(builds):
             assert len(opening) == 1, (stem, opening)
             for form in driver_forms:
                 assert form.startswith(opening[0]), (stem, opening[0], form)
+
+
+ASK_AGAIN_OPENING = "Your reply cannot be routed. This is the orchestrator that launched you, not the user."
+ASK_AGAIN_ROLES = ("orchestrator", "project-orchestrator", "burndown-orchestrator")
+ASK_AGAIN_EXCEPTION = "the **Ask again** prompt: its fixed words, the line received and this definition's own"
+
+
+def test_orchestrators_ask_a_subagent_again(builds):
+    """The three orchestrating roles put a reply they cannot route back to its
+    sender once, in fixed words, before any route is taken; the launcher
+    sentence renders in the cycle orchestrator alone, and no other definition
+    carries the opening.
+    """
+    seen = set()
+    for stem, build in builds.items():
+        proxy = "user-proxy" in build.variant.roles
+        for role in build.roles:
+            for name, body in build.bodies(role.id):
+                where = f"{stem}/{name}"
+                flat = " ".join(body.split())
+                if role.id not in ASK_AGAIN_ROLES:
+                    assert ASK_AGAIN_OPENING not in flat, where
+                    assert "**Ask again**" not in flat, where
+                    continue
+                seen.add(role.id)
+                assert flat.count(ASK_AGAIN_OPENING) == 1, where
+                for phrase in (
+                    "**Ask again.** A reply this definition does not allow at its step — no status line, or an"
+                    " unparsable one; a `result` the step does not list; an `out` or key the step's check"
+                    " refuses; keys that contradict each other — goes back to its sender",
+                    "goes back to its sender before any route is taken, once per launch: `ccc resume <session"
+                    f' id>` with the opening "{ASK_AGAIN_OPENING}", then the line you received, verbatim, or'
+                    ' "no status line"; the rule it breaks;',
+                    "rule and replies in this definition's words, nothing about the work, no advice on which"
+                    ' to send — closing "Rewrite your files if they need it. Reply with the status line only."',
+                    "The new reply is the launch's reply. A second such reply",
+                    "A second such reply, or no session to resume, takes the route written for the first.",
+                    "A reply the step allows is never asked about, whatever it says.",
+                    "**A missing or unparsable line is `ESCALATE`**, after **Ask again**, with `out` = the"
+                    " target path you gave the agent",
+                    ASK_AGAIN_EXCEPTION,
+                ):
+                    assert phrase in flat, f"{where}: {phrase}"
+                replies = " ".join(_raw_section(body, "## Replies").split())
+                assert replies.index("**Ask again.**") < replies.index("| Role |"), where
+                launcher = (
+                    "A turn that opens with those words is your launcher's, not the user's: reply with the"
+                    " lines the stop you are at surfaces, then its status line."
+                )
+                assert (launcher in flat) == (role.id == "orchestrator"), where
+                if role.id == "orchestrator":
+                    assert "Never re-launch a subagent to fix reply format" not in flat, where
+                    assert (
+                        "Never re-launch a subagent over its reply: **Ask again** resumes it, once; never ask"
+                        ' one "what did you find?".'
+                    ) in flat, where
+                    assert "**Five write exceptions, all pure transcription:**" in flat, where
+                    assert "except from a reviewer, where it is `findings`. A cut-off launch" in flat, where
+                    if proxy:
+                        stop = _section(body, "### Stop proxy")
+                        assert (
+                            "3. `ESCALATE`, a missing or unparsable line or any result other than `answered`"
+                            " after **Ask again**, or a launch not recovered"
+                        ) in stop, where
+                if role.id == "burndown-orchestrator":
+                    assert "**Three write exceptions, all pure transcription:**" in flat, where
+                    assert "Two write exceptions" not in flat, where
+    assert seen == set(ASK_AGAIN_ROLES), seen

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **A subagent's unroutable reply is put back to it once before the run
+  stops.** **Deploy between cycles:** an orchestrator still running the old
+  definition never asks again.
+  - The cycle orchestrator, the project driver and the burndown driver
+    resume a subagent whose reply the workflow does not allow — no status
+    line, a result the step does not list, a refused `out` or key,
+    contradictory keys, or instructions for the orchestrator it may not
+    carry out — once, in fixed words naming the rule it broke and the
+    replies the step accepts. Only a second such reply takes the stop it
+    took before.
+  - The user proxy is told what `skip`, `retry` and `go` do at each
+    project and burndown stop: the driver hands it the stop's table row.
+  - A project state's **Declined** entry is no wider than its record: what
+    the user said at one stop is no rule for later cycles unless the words
+    say so.
 - **Agents can now give the orchestrator instructions, and unattended runs
   no longer sit idle waiting for the user.** **Deploy between cycles:** an
   orchestrator still running the old definition treats a forester's or user

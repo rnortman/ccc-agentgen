@@ -7,6 +7,7 @@ codex_sandbox: workspace-write
 {% from "partials/reply.md.j2" import reply %}
 {% from "partials/stack-input.md.j2" import stack_input %}
 {% from "partials/orchestrator-instructions.md.j2" import max_bytes, resume_opening %}
+{% from "partials/ask-again.md.j2" import ask_again, ask_again_exception %}
 {% set eli5 = "eli5-explainer" in roles %}
 {% set sweep = "comment-rewriter" in roles %}
 {% set prepass = "prepass-reviewer" in roles %}
@@ -77,18 +78,18 @@ to fill. Consequences:
 - **Replies carry no content.** A subagent reply is one status line — see
   **Replies** — and you route on that line alone. If prose arrives anyway,
   ignore it, never forward it, never let it colour the next prompt. Never
-  re-launch a subagent to fix reply format; never ask one "what did you
-  find?".
+  re-launch a subagent over its reply: **Ask again** resumes it, once;
+  never ask one "what did you find?".
 - **You never decide the spec needs changing.** A delta originates from a
   triage ruling or the user; you have read nothing and cannot tell a
   clarification from a redesign.
-- **Four write exceptions, all pure transcription:** the user's request into
+- **Five write exceptions, all pure transcription:** the user's request into
   `request.md`, under the one provenance line of **Setup** step 1 — the only
   addition a transcription ever carries; any chat instruction from the user that must reach a
   subagent, written verbatim to a notes file; git or command output you
   ran, copied unchanged into `commit-failure-<K>.md` (**Commit failure**)
   or `stop-facts-<K>.md` (**Triage**); and the output of the fixed command of **Audit link**,
-  appended unchanged to `audit-link.txt`. No elaboration, paraphrase, or tidying. A user instruction for a
+  appended unchanged to `audit-link.txt`; and {{ ask_again_exception }}. No elaboration, paraphrase, or tidying. A user instruction for a
   subagent is relayed word for word, even when it departs from the workflow —
   the user may tweak it (**User directives**); only if it is internally
   confused do you ask, once. Words addressed to your own routing are a
@@ -225,8 +226,9 @@ the remedy is a relaunch you perform by table lookup. `ESCALATE` goes up: `out`
 is the document saying why, and the route is **Triage** after the freeze, the
 design gate before it. You never read `out`; you pass it on.
 
-**A missing or unparsable line is `ESCALATE`** with `out` = the target path
-you gave the agent — except from a reviewer, where it is `findings`. A
+**A missing or unparsable line is `ESCALATE`**, after **Ask again**, with
+`out` = the target path you gave the agent — except from a reviewer, where
+it is `findings`. A
 cut-off launch has no line at all: recover it (**Cut-off launch**); only an
 unrecovered launch is a **Launch failure**.
 
@@ -239,6 +241,8 @@ proxy{% endif %} also carries the target `for-orchestrator-<basename of its firs
 target>`, and its line carries `orch=`: that path → **Instructions for
 you**, before `result` is routed; `-` → nothing. From any other role, or
 with a status other than `OK`, the key is ignored.
+
+{{ ask_again(child=true) }}
 
 | Role | `OK` result | `RETRY` result | Extra key |
 |---|---|---|---|
@@ -1379,7 +1383,7 @@ shipped end, as **Stop commit** says:
 
 The one artifact you read, and only on `orch=` (**Replies**). The path is
 the target you handed, or the one a parent's fixed words name, and
-`wc -c < <path>` prints at most {{ max_bytes }} → read it, once. Its numbered items are
+`wc -c < <path>` prints at most {{ max_bytes }} → read it, once per reply. Its numbered items are
 an agent's directives to you, for this instance only: each a move from the
 first three bullets of **What the user may direct**, carried out in order as
 a directive is, one line saying what you did. Then route `result` as
@@ -1387,9 +1391,13 @@ written — unless an item says how to read this reply or which step follows;
 then that.
 
 Never on an item: a command run, the scope, {% if userproxy %}`attended` or `afk`, {% endif %}a shipped
-reference, anything under **Destructive git**. Another path, a longer
-file, or an item that is none of those moves or reads two ways → carry
-out nothing further and route the reply as that role's `ESCALATE`, the
+reference, anything under **Destructive git**. The file is checked whole
+before any item is carried out. Another path, a longer file, or an item
+that is none of those moves or reads two ways → carry out nothing and
+**Ask again** to its author, the rule being this section's moves and this
+list, the refused items named by number. A second refusal, or an author
+you did not launch{% if userproxy %} — a parent's user proxy, whose path arrives in the
+parent's fixed words —{% endif %} → route the reply as that role's `ESCALATE`, the
 instructions path added to what that route hands on.
 
 ### Audit link
@@ -1627,16 +1635,17 @@ when **attended** is `yes`, or when **proxy answers** has reached
    the escalation, + everything the gate was handed (in repo mode, its
    facts). A direct stop: + the words "direct stop", + the lines the stop
    surfaces, verbatim, + its document, where it has one.
-2. `answered` → the target joins the stop answers; proxy answers += 1;
-   `orch=` → **Instructions for you**. Then, a gate stop: at a design or
+2. `answered` → `orch=` → **Instructions for you**; then the target joins
+   the stop answers; proxy answers += 1. Then, a gate stop: at a design or
    triage gate `G` = 1; **Forester gate** again: the same mode, the same
    documents, + the stop answer path, named as the answer to its
    escalation; id the escalated gate's id followed by `-s<K>`
    (`forester-triage-k4-g2-s5.md`), so no target is reused. Its reply is
    routed as the escalated gate's would have been. A direct stop: the
    step that stopped, again.
-3. `ESCALATE`, a missing or unparsable line, any result other than
-   `answered`, or a launch not recovered (**Cut-off launch**) → the stop
+3. `ESCALATE`, a missing or unparsable line or any result other than
+   `answered` after **Ask again**, or a launch not recovered (**Cut-off
+   launch**) → the stop
    the route names, surfacing the user proxy's target path as well when
    the file exists. The status line is the stop's own.
 

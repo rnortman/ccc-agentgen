@@ -264,6 +264,34 @@ to (the project dir, the burndown ADR dir), a link written by those drivers
 as the orchestrator writes `audit-link.txt`, and a rubric for work that is
 not a review chain. Code site: the root rule in `scripts/cycle_retro.py`.
 
+## `reviewer-type-for-stretched-user-words`
+
+No role checks a design for arguments built on the user's words stretched
+beyond what those words were about: an instruction the user gave at one
+stop, or for one cycle, cited as a standing rule. The user's planned fix,
+in the user's words, is "a new reviewer type similar to the
+forester-commentator", preferred to "trying to make designers not twist my
+words through yet more prompting"; those words are all the user has said
+of it, and the role's shape beyond them is the user's to give. Such a
+reviewer would read a design, find each place it rests on something the
+user said, and check the argument against what the user was answering when
+they said it.
+
+The motivating case: in a project run the user wrote, at one design gate
+where a bench run was about to be put off to a tracker entry, "Please just
+re-run the bench test instead of filing a tracker to do it later." Later
+cycles' designs quoted that sentence without the gate it answered, and one
+argued from it to include bench tests the user called "unnecessary". The
+account is
+`postmortem-stop-r1-i4.md`, the user's file, which is not committed, and
+the cycle in `ccc-harness-adr/2026/12/05-stop-proxy-result-repair/`.
+
+That cycle's sentence in `cycle-digester.md.j2`, item 7 (**Declined**) —
+an entry is no wider than its record's own words — covers the digester's
+side only: it does nothing about a designer who stretches the user's words
+from any other source, a notes file, an architecture document or an
+earlier design among them.
+
 ## `scope-planner-cannot-revise-a-reused-request`
 
 After a build cycle's designer hands its chunk back, the scope planner may

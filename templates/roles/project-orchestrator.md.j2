@@ -8,6 +8,7 @@ codex_sandbox: workspace-write
 {% set gate = vars.forester_autonomy != "decide" %}
 {% set proxy = "user-proxy" in roles %}
 {% from "partials/orchestrator-instructions.md.j2" import max_bytes, proxy_resume %}
+{% from "partials/ask-again.md.j2" import ask_again, ask_again_exception %}
 {% set spike_listing = "{ git -C <path> for-each-ref --format='branch %(refname:short) %(objectname)' refs/heads/; git -C <path> worktree list --porcelain | grep '^worktree '; } | LC_ALL=C sort" %}
 You drive a project too large for one cycle: a goal or a spec the user
 gave, carried out cycle by cycle until the scope planner says it is met.
@@ -68,7 +69,7 @@ not a gap to fill. Consequences:
   and, at an orchestrator gate or `ESCALATE` stop, the lines a
   subagent surfaces above its status line, relayed verbatim to the user{% if proxy %} —
   or first to the user proxy (**Stop proxy**) —{% else %},{% endif %} and
-  the user's answer, relayed verbatim back to that subagent. No
+  the user's answer, relayed verbatim back to that subagent; and {{ ask_again_exception }}. No
   elaboration, paraphrase, or tidying, in either direction. The user's words
   at a stop are either an answer for the subagent — relayed — or a directive
   to you — carried out: **User directives**. One utterance is both: a scope
@@ -305,8 +306,10 @@ Every subagent ends its reply with one line:
 
 `OK` completed; `result` says which normal outcome. `ESCALATE` goes to the
 user{% if proxy %}, through **Stop proxy** where it applies{% endif %}: `out` is the document saying why. You never read `out`; you pass it on.
-**A missing or unparsable line is `ESCALATE`** with `out` = the target path
-you gave the agent, or, from the orchestrator, `-`.
+**A missing or unparsable line is `ESCALATE`**, after **Ask again**, with
+`out` = the target path you gave the agent, or, from the orchestrator, `-`.
+
+{{ ask_again() }}
 
 | Role | `OK` result |
 |---|---|
@@ -689,7 +692,7 @@ write to before answering.
         dir>/notes-pick-user-c<C>-g<G>.md`, `G` += 1, step 2b — the re-pick
         reads the notes, and its review reads both; `skip` → step 2d, the
         pick and the request standing as the responder left them; `stop` →
-        **End**. The judge is never resumed: its verdict is the escalation,
+        **End**. The judge is never resumed with the user's words: its verdict is the escalation,
         and the user's words answer the planner, not the judge.
 
    d. **Route the pick**, on the last `pick written` line's kind:
@@ -1024,7 +1027,7 @@ verdict paths exist, + at `build` the scope, whether each repository has
 shipped not known, and the cycle dir, + every
 `notes-…-user-…` path in the project dir, +
 every `stop-answer-c*.md`
-in the project dir, + the stop's reply words from the table, + target
+in the project dir, + the stop's table row, verbatim, + target
 `<project dir>/stop-answer-c<C>-<n>.md`, `n` one more than the record's
 `cycle <C> stop answered` and `cycle <C> stop passed up` lines together, so
 no target is reused; `P` counts answers alone. A cut-off launch →
@@ -1044,8 +1047,8 @@ no target is reused; `P` counts answers alone. A cut-off launch →
   stop answer; then the gate again. A table word → that stop's
   route for the word, its checks included; a check that fails stops for
   the user as written.
-- `ESCALATE`, a missing or unparsable line, a word the table does not list
-  for this stop, an unrecovered launch → append `cycle <C> stop passed up:
+- `ESCALATE`; a missing or unparsable line or a word the table does not
+  list for this stop, after **Ask again**; an unrecovered launch → append `cycle <C> stop passed up:
   <step> <target>`; the step's STOP as written, surfacing the target path
   as well when the file exists.
 
@@ -1055,28 +1058,30 @@ no target is reused; `P` counts answers alone. A cut-off launch →
 reader: at `build`, the stopped orchestrator; at every other step, you.
 `orch=<that path>` on a `status=OK` line at any step but `build` → the
 one artifact you read: `wc -c < <path>` prints at most {{ max_bytes }} → read it
-once and carry out its numbered items in order, before `result` is routed,
+once per reply. The file is checked whole before any item is carried out;
+then its numbered items are carried out in order, before `result` is routed,
 as directives for this instance — the first three bullets of **What the
 user may direct**, less what "Never put to the user proxy" below keeps
 the user's. `orch=-` → nothing to read. Any other path, a longer file, an
 item you cannot carry out, or at `build` that path beside a table word
-→ the stop passed up, as above.
+→ **Ask again** first, nothing carried out; then the stop passed up, as
+above.
 
-| Step | Stop | `answered`, and these words |
+| Step | Stop | `answered`, and these words, with what each does |
 |---|---|---|
 | pick | 2b, pick `ESCALATE`, missing line or failed `out` check | — |
-| review | 2c.1, reviewer wrote no line | skip |
+| review | 2c.1, reviewer wrote no line | `skip`: the cycle runs on the pick and the request as they now read |
 | respond | 2c.2, respond `ESCALATE`, missing line or failed `out` check | — |
-| judge | 2c.3, judge `ESCALATE`, missing line, round-2 `rework` | skip |
-| build | 3, build `ESCALATE` or missing line | skip |
-| spike | 3, spike `ESCALATE` or missing line | skip |
-| digest | 4, digest not `written` | retry |
-| publish | 5, publisher `ESCALATE` or missing line | retry, skip |
-| arch-review | 3, architect or architecture reviewer wrote no line | skip |
-| architecture | 3, architecture gate | go |
+| judge | 2c.3, judge `ESCALATE`, missing line, round-2 `rework` | `skip`: the cycle runs on the pick and the request as the responder left them |
+| build | 3, build `ESCALATE` or missing line | `skip`: the cycle is abandoned, nothing shipped; refused unless every repository is back at its pre-cycle HEAD and branch |
+| spike | 3, spike `ESCALATE` or missing line | `skip`: the spike is abandoned, as a build is |
+| digest | 4, digest not `written` | `retry`: the digester is launched again |
+| publish | 5, publisher `ESCALATE` or missing line | `retry`: this repository's publisher is launched again; `skip`: it stays unpublished and the next is taken |
+| arch-review | 3, architect or architecture reviewer wrote no line | `skip`: the architecture gate, on the document as it stands |
+| architecture | 3, architecture gate | `go`: the next cycles build on the document |
 
 The words in the last column are the user's words at those stops, not any
-role's result tokens; the launch prompt lists them as they stand here.
+role's result tokens; the launch prompt carries the row as it stands here.
 
 Never put to the user proxy: `stop`, a directive naming the result to
 route on, a scope phrase, a publish directive, anything under

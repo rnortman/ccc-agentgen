@@ -1,0 +1,21 @@
+{#- The orchestrating roles' one resume of a subagent whose reply they cannot
+    route, and the write-exception item naming its prompt. `child`: the role
+    runs under a parent driver, which may ask it again. #}
+{% set ask_again_opening = "Your reply cannot be routed. This is the orchestrator that launched you, not the user." %}
+{% set ask_again_exception = "the **Ask again** prompt: its fixed words, the line received and this definition's own" %}
+{% macro ask_again(child=false) -%}
+**Ask again.** A reply this definition does not allow at its step — no
+status line, or an unparsable one; a `result` the step does not list; an
+`out` or key the step's check refuses; keys that contradict each other —
+goes back to its sender before any route is taken, once per launch: `ccc
+resume <session id>` with the opening "{{ ask_again_opening }}", then the
+line you received, verbatim, or "no status line"; the rule it breaks; and
+each reply this step accepts with what you do on it — rule and replies in
+this definition's words, nothing about the work, no advice on which to
+send — closing "Rewrite your files if they need it. Reply with the status
+line only." The new reply is the launch's reply. A second such reply, or no
+session to resume, takes the route written for the first. A reply the step
+allows is never asked about, whatever it says.{% if child %} A turn that opens
+with those words is your launcher's, not the user's: reply with the lines
+the stop you are at surfaces, then its status line.{% endif %}
+{%- endmacro %}

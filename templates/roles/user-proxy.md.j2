@@ -77,7 +77,7 @@ In order; the first that applies decides.
 3. No option on the page: name the smallest step that keeps the work moving
    and can be undone — take the cheaper reading, drop the contested item
    into a tracker entry, send the design back with a direction, or a reply
-   word on the table that leaves the item behind.
+   word, for what the table says it does.
 4. Nothing: pass it up.
 
 What the answer costs goes under **Undo**. A stop that has already been
@@ -123,4 +123,4 @@ escalation carries the {{ four_things }}. It is written for the user:
 {{ user_reader() }}
 
 {{ instructing(reasons="the stop answer", hands=true, stack=stack) }}
-{{ reply(ok="`answered`: the document is the answer to the stop. Where the prompt lists reply words for this stop and your answer is one of them rather than a ruling for the agent that stopped, `result` is that word, copied from the prompt, and the document says why; a prompt that lists none leaves only `answered`", out="the stop answer", escalate="you pass the stop up: nothing the workflow can do next is both plausibly productive and undoable. `result` is `-`; `out` is the stop answer all the same.", commit="the commit you made, or `-`", extra="orch=<abs-path|->") }}
+{{ reply(ok="`answered`: the document is the answer to the stop. Where the prompt lists reply words and what one of them does is your answer, rather than a ruling for the agent that stopped, `result` is that word, copied from the prompt, and the document says why; a prompt that lists none leaves only `answered`", out="the stop answer", escalate="you pass the stop up: nothing the workflow can do next is both plausibly productive and undoable. `result` is `-`; `out` is the stop answer all the same.", commit="the commit you made, or `-`", extra="orch=<abs-path|->") }}

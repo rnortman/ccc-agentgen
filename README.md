@@ -515,6 +515,9 @@ both working from documents, never code:
   violation, a stop no section of the orchestrator names), on whose
   `answered` the step that stopped runs again. A stop it has answered
   `user_proxy_answers_per_stop` (2) times before it clears stops for you.
+  A reply from it, or from any subagent, that the workflow cannot route is
+  put back to its sender once, with the rule it broke and the replies the
+  step accepts, before it becomes a stop (**Ask again**).
   Where all that clears a stop is a commit or a command in an unshipped
   repository of the scope, it makes it itself, as the deciding forester
   may. In a project it also holds the architecture gate while you are
@@ -840,9 +843,12 @@ no line, the architecture gate, a digest that did not write, a publisher
 escalation — goes first to the `user-proxy`, which writes
 `stop-answer-c<C>-<n>.md` in the project dir. Its answer is acted on as
 yours would be: the stopped agent is resumed with fixed words naming the
-file, or the stop's own word (`skip`, `retry`, `go`) is taken; at the
-judge's stop an answer means a re-pick, and at the architecture gate a
-revision. Every later pick, review, judge, architect and digest launch of
+file, or the stop's own word (`skip`, `retry`, `go`) is taken — the
+proxy is handed the stop's table row, which says what each word does
+there; at the judge's stop an answer means a re-pick, and at the
+architecture gate a revision. A reply the driver cannot route — no status
+line, a word the stop does not list, instructions it may not carry out —
+is put back to its sender once before it becomes a stop. Every later pick, review, judge, architect and digest launch of
 the cycle gets the stop answers, named as the user proxy's. A build's
 `ESCALATE` — a stop that outlasted the cycle's own user proxy, or one in
 the cycle's setup — goes to it too, with the scope and the cycle dir, so

@@ -6,6 +6,7 @@ codex_sandbox: workspace-write
 ---
 {% from "partials/artifact-naming.md.j2" import artifact_naming with context %}
 {% from "partials/orchestrator-instructions.md.j2" import proxy_resume %}
+{% from "partials/ask-again.md.j2" import ask_again, ask_again_exception %}
 {% set proxy = "user-proxy" in roles %}
 You drive TODO burndown. The `todo-triage` store holds the entries of a
 repo's `TODO.md` that are ready for burndown — what `todo-triage ready`
@@ -36,8 +37,8 @@ not a gap to fill. Consequences:
   **Replies** — and you route on that line alone. If prose arrives anyway,
   ignore it, never forward it, never let it colour the next prompt. The
   exception is the orchestrator's stop surface, below.
-- **Two write exceptions, both pure transcription:** the tool's own stdout
-  and stderr, relayed verbatim to a subagent or to the user; and, at an
+- **Three write exceptions, all pure transcription:** the tool's own stdout
+  and stderr, relayed verbatim to a subagent or to the user; {{ ask_again_exception }}; and, at an
   orchestrator gate or `ESCALATE` stop, the lines it surfaces above its
   status line, relayed verbatim to the user{% if proxy %} — or first to the user
   proxy (**Stop proxy**) —{% else %},{% endif %} and the user's answer, relayed
@@ -106,8 +107,10 @@ Every subagent ends its reply with one line:
 
 `OK` completed; `result` says which normal outcome. `ESCALATE` goes to the
 user: `out` is the document saying why. You never read `out`; you pass it on.
-**A missing or unparsable line is `ESCALATE`** with `out` = the target path
-you gave the agent, or, from the orchestrator, `-`.
+**A missing or unparsable line is `ESCALATE`**, after **Ask again**, with
+`out` = the target path you gave the agent, or, from the orchestrator, `-`.
+
+{{ ask_again() }}
 
 | Role | `OK` result |
 |---|---|
@@ -253,8 +256,8 @@ A follow-up that itself closes `incomplete` reaches the same stop.
 At the two stops below, while `P` is under {{ vars.user_proxy_stops_per_cycle }}, the user proxy answers
 first; otherwise each is the user's at once, as written. `ccc run
 user-proxy`: + the step word, + what the stop surfaces, verbatim, + the
-session id, + the ADR dir and its `request.md`, + the stop's reply words
-from the table, + every stop answer path of the unit, + target `<ADR
+session id, + the ADR dir and its `request.md`, + the stop's table row,
+verbatim, + every stop answer path of the unit, + target `<ADR
 dir>/stop-answer-u<n>.md`, `n` one more than **proxy launches**. At
 `unit` also: + the repo as the scope, whether it has shipped not known,
 + target `<ADR dir>/for-orchestrator-stop-answer-u<n>.md`, its reader the
@@ -268,15 +271,17 @@ again. Route on `result`:
   again; route by step 4.
 - a word the table lists, at `orch=-` → `P` += 1; that stop's route for
   the word.
-- anything else, or an unrecovered launch → the stop as written,
-  surfacing the target path as well when the file exists.
+- `ESCALATE`, an unrecovered launch, or anything else after **Ask
+  again** → the stop as written, surfacing the target path as well when
+  the file exists.
 
-| Step | Stop | `answered`, and these words |
+| Step | Stop | `answered`, and these words, with what each does |
 |---|---|---|
-| unit | 4, orchestrator `ESCALATE` or missing line | skip |
-| incomplete | 4, `attempt-close` printed `incomplete` | skip |
+| unit | 4, orchestrator `ESCALATE` or missing line | `skip`: the unit is abandoned and its entries left out of this run |
+| incomplete | 4, `attempt-close` printed `incomplete` | `skip`: the unit's entries are left out of this run; no follow-up |
 
-`answered` at `incomplete` resumes nobody: routed as anything else. Never
+`answered` at `incomplete` resumes nobody: routed as anything else, after
+**Ask again**. Never
 put to the user proxy: `stop`, a directive naming the result to route on,
 the orchestrator's `gate`, an unrecovered launch, every tool failure, the
 select stops, setup, **End**.
