@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **New, optional: a Claude Code hook that refuses `pgrep` and `pkill`.**
+  `claude-hooks/no-pgrep-pkill.py` blocks any Bash command that runs either
+  one, wrapped or not. Agents waiting with `until ! pgrep -f …` loops match
+  their own shell and spin until the Bash timeout, and `pkill -f` kills other
+  agents' runs. The refusal tells the agent what to use instead. Nothing
+  installs it: to use it, copy it into `~/.claude/hooks/` and register it as a
+  `PreToolUse` hook, as `claude-hooks/README.md` describes.
+  `claude-hooks/scan-transcripts.py` replays your transcripts through it to
+  show what it would block.
 - **A subagent's unroutable reply is put back to it once before the run
   stops.** **Deploy between cycles:** an orchestrator still running the old
   definition never asks again.
