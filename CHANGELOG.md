@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **New in `freeform`: four model-pinned workers.** `worker-haiku`
+  (`claude-haiku-5-5`), `worker-sonnet` (`claude-sonnet-5-5`), `worker-opus`
+  (`claude-opus-5-5[1M]`) and `worker-fable` (`claude-fable-5-2[1M]`) are the
+  same unrestricted role as `worker`, each always on Claude with its fixed
+  model and a one-hour prompt cache (`cache_ttl: 1h`); the lead's menu
+  offers them as the way to choose a specific model.
+  `worker` and `worker-high` are unchanged. The new roles have no Codex
+  definition: under Codex alone `freeform` still runs, but ccc refuses a
+  launch of one of them (exit 2). Redeploy `freeform` to get them; an `[agents.<type>]` override in your ccc config can re-pin their
+  models, and the MCP-reach caution of the README's Freeform section applies
+  to them as to the other workers.
 - **New, optional: a Claude Code hook that refuses `pgrep` and `pkill`.**
   `claude-hooks/no-pgrep-pkill.py` blocks any Bash command that runs either
   one, wrapped or not. Agents waiting with `until ! pgrep -f …` loops match

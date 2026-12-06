@@ -398,7 +398,10 @@ AGENTGEN_CCC = os.environ.get("AGENTGEN_CCC", "").strip()
 CCC_BINARY = AGENTGEN_CCC or shutil.which("ccc")
 
 # The roles that wait 5 to 60 minutes between requests (on background runs,
-# a coder, or long commands) carry `cache_ttl: 1h`; `lead` and `experimenter`
+# a coder, or long commands) carry `cache_ttl: 1h`. So do freeform's four
+# model-pinned workers: a deliberate operator setting with no measured basis
+# yet; they may wait on their own explorers between requests
+# (`partials/worker.md.j2`, "## Exploring"). `lead` and `experimenter`
 # run on Claude Code's default; every other role carries `cache_ttl: 5m`.
 ONE_HOUR_TTL_ROLES = frozenset({
     "orchestrator",
@@ -406,6 +409,10 @@ ONE_HOUR_TTL_ROLES = frozenset({
     "burndown-orchestrator",
     "triage-orchestrator",
     "coder-supervisor",
+    "worker-haiku",
+    "worker-sonnet",
+    "worker-opus",
+    "worker-fable",
 })
 DEFAULT_TTL_ROLES = frozenset({"lead", "experimenter"})
 
@@ -444,6 +451,7 @@ KNOWN_MODELS = {
     "claude-opus-5-5[1M]",
     "claude-opus-4-6[1M]",
     "claude-sonnet-5-5",
+    "claude-haiku-5-5",
     "claude-fable-5-2[1M]",
 }
 KNOWN_CODEX_MODELS = {"gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"}
@@ -503,6 +511,10 @@ RESULTS = {
     "site-remover": {"removed", "no-sites"},
     "worker": {"done"},
     "worker-high": {"done"},
+    "worker-haiku": {"done"},
+    "worker-sonnet": {"done"},
+    "worker-opus": {"done"},
+    "worker-fable": {"done"},
     "code-reviewer": {"findings", "no-findings"},
     # A driver that can itself run under a parent driver.
     "orchestrator": {"shipped", "gate"},
@@ -1841,7 +1853,10 @@ def _claude_roles(builds):
 
 
 # The Claude roles that hold every tool: `toolsets: unrestricted`, no `tools` key.
-UNRESTRICTED_ROLES = {f"{FREEFORM_STEM}/worker", f"{FREEFORM_STEM}/worker-high"}
+UNRESTRICTED_ROLES = {
+    f"{FREEFORM_STEM}/{role_id}"
+    for role_id in ("worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable")
+}
 
 
 def test_every_bash_role_can_wait_on_and_stop_its_processes(builds):
@@ -5679,9 +5694,37 @@ README_PINNED_GROUP_RE = re.compile(
 README_PINNED_ROLE_RE = re.compile(r"`(?P<role>[a-z0-9-]+)` \((?P<cli>Claude|Codex) only\)")
 
 
-def _pinned_harnesses(build: Build) -> set[str]:
-    """The harnesses some role of `build` allows exclusively."""
-    return {role.harnesses[0] for role in build.roles if len(role.harnesses) == 1}
+# Single-harness roles a variant can run without: alternatives its lead may
+# pick, not steps its workflow needs. They qualify the variant-table cell
+# instead of setting its label.
+OPTIONAL_PINNED_ROLES = {
+    "freeform": frozenset({"worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"}),
+}
+NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
+
+
+def _pinned_harnesses(build: Build, *, optional: bool = False) -> set[str]:
+    """The harnesses some role of `build` allows exclusively: its essential
+    roles by default, or with `optional` the roles of OPTIONAL_PINNED_ROLES.
+    """
+    extra = OPTIONAL_PINNED_ROLES.get(build.stem, frozenset())
+    return {
+        role.harnesses[0]
+        for role in build.roles
+        if len(role.harnesses) == 1 and (role.id in extra) == optional
+    }
+
+
+def _variant_cell(build: Build) -> str:
+    labels = {frozenset(): "Claude or Codex", frozenset({"claude"}): "Claude",
+              frozenset({"codex"}): "Codex", frozenset({"claude", "codex"}): "Claude and Codex"}
+    cell = labels[frozenset(_pinned_harnesses(build))]
+    optional = _pinned_harnesses(build, optional=True)
+    if optional:
+        (harness,) = optional
+        count = len(OPTIONAL_PINNED_ROLES[build.stem])
+        cell += f" ({NUMBER_WORDS[count]} workers {harness.capitalize()} only)"
+    return cell
 
 
 def test_readme_names_every_variant_and_pin(builds):
@@ -5689,10 +5732,10 @@ def test_readme_names_every_variant_and_pin(builds):
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     rows = {m["stem"]: m["clis"] for m in README_VARIANT_ROW_RE.finditer(readme)}
     assert sorted(rows) == VARIANT_STEMS
-    labels = {frozenset(): "Claude or Codex", frozenset({"claude"}): "Claude",
-              frozenset({"codex"}): "Codex", frozenset({"claude", "codex"}): "Claude and Codex"}
+    for stem, optional in OPTIONAL_PINNED_ROLES.items():
+        assert all(len(builds[stem].by_id[rid].harnesses) == 1 for rid in optional), stem
     for stem in VARIANT_STEMS:
-        assert rows[stem] == labels[frozenset(_pinned_harnesses(builds[stem]))], stem
+        assert rows[stem] == _variant_cell(builds[stem]), stem
     flat = " ".join(readme.split())
     for cli, harness in (("Claude", "claude"), ("Codex", "codex")):
         match = re.search(README_ALONE_RE.format(cli=cli), flat)
@@ -5905,7 +5948,14 @@ def test_readme_names_the_user_proxy_and_its_switch():
         assert phrase in flat, phrase
 
 
-FREEFORM_ROLES = {"lead", "worker", "worker-high", "explorer", "contrarian", "code-reviewer"}
+# The workers pinned to one Claude model each, and that model.
+FREEFORM_MODEL_WORKERS = {
+    "worker-haiku": "claude-haiku-5-5",
+    "worker-sonnet": "claude-sonnet-5-5",
+    "worker-opus": "claude-opus-5-5[1M]",
+    "worker-fable": "claude-fable-5-2[1M]",
+}
+FREEFORM_ROLES = {"lead", "worker", "worker-high", "explorer", "contrarian", "code-reviewer", *FREEFORM_MODEL_WORKERS}
 FREEFORM_MENU = FREEFORM_ROLES - LEADS
 TABLE_ROLE_RE = re.compile(r"^\| ([a-z][a-z-]*) \|", re.MULTILINE)
 # Words of the triage desk the general contrarian must not carry.
@@ -5996,7 +6046,7 @@ def test_freeform_workers_share_one_body_that_launches_explorers(builds):
 
 def test_freeform_lead_knows_workers_launch_explorers(builds):
     for name, body in _freeform(builds).bodies("lead"):
-        assert "Either worker launches its own explorers" in " ".join(body.split()), name
+        assert "Every worker launches its own explorers" in " ".join(body.split()), name
 
 
 def test_freeform_models_follow_the_menu(builds):
@@ -6014,6 +6064,21 @@ def test_freeform_models_follow_the_menu(builds):
         assert (front["model"], front["codex_model"]) == (model, codex_model), role_id
     assert by_id["lead"].frontmatter["tools"]
     assert "Agent" not in by_id["lead"].frontmatter["tools"]
+
+
+def test_freeform_model_workers_are_the_worker_pinned_to_claude(builds):
+    by_id = _freeform(builds).by_id
+    worker = by_id["worker"]
+    for role_id, model in FREEFORM_MODEL_WORKERS.items():
+        role = by_id[role_id]
+        assert role.harnesses == ["claude"], role_id
+        assert role.body == worker.body_for("claude"), role_id
+        assert role.overlays == {}, role_id
+        front = role.frontmatter
+        assert front["model"] == model, role_id
+        assert front["effort"] == worker.frontmatter["effort"], role_id
+        assert not {key for key in front if key.startswith("codex_")}, role_id
+        assert front["description"] != worker.frontmatter["description"], role_id
 
 
 def test_freeform_contrarian_reviews_any_document(builds):

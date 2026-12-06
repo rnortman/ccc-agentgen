@@ -56,14 +56,18 @@ specific version if you want stability.
   `CCC_CODEX_BIN` override the lookup; ccc's
   [Install](https://github.com/rnortman/ccc#install)). Every role in every
   variant runs on either harness, except `coder` (Codex only) and
-  `coder-supervisor` (Claude only) in the `review-chain-split*` variants, and
-  `pr-liaison` (Claude only) in the `review-chain-stack-followup*` variants.
-  So:
+  `coder-supervisor` (Claude only) in the `review-chain-split*` variants,
+  `pr-liaison` (Claude only) in the `review-chain-stack-followup*` variants,
+  and `worker-haiku` (Claude only), `worker-sonnet` (Claude only),
+  `worker-opus` (Claude only) and `worker-fable` (Claude only) in the
+  `freeform*` variants. So:
   - **With Claude alone** you can run every variant except
     `review-chain-split`, `review-chain-split-auto`.
   - **With Codex alone** you can run every variant except
     `review-chain-split`, `review-chain-split-auto`,
     `review-chain-stack-followup`, `review-chain-stack-followup-auto`.
+    `freeform` runs too, but ccc refuses (exit 2) a launch of any of its
+    four Claude-pinned workers.
 - **[`uv`](https://docs.astral.sh/uv/)**: every command below is `uv run …`.
   uv fetches its own Python 3.12 (`.python-version`, `python-preference =
   "only-managed"`), so no system Python is needed. Where uv's configuration
@@ -241,11 +245,11 @@ retrospective.
 | `todo-burndown-auto` | Works ruled entries down through `review-chain-auto` | Claude or Codex |
 | `project-burndown` | Works a multi-cycle project into one stack of branches, one per cycle, through `review-chain` | Claude or Codex |
 | `project-burndown-auto` | `project-burndown` with the forester deciding, every pick reviewed before it runs and the user proxy at the architecture gate, through `review-chain-auto` | Claude or Codex |
-| `freeform` | A lead that chooses its own workflow, with workers, an explorer and reviewers; not only for software | Claude or Codex |
+| `freeform` | A lead that chooses its own workflow, with workers, an explorer and reviewers; not only for software | Claude or Codex (four workers Claude only) |
 | `cycle-retro` | One role, `cycle-retrospective`, launched by `scripts/cycle_retro.py` to judge a finished cycle's spend | Claude or Codex |
 
 "Claude or Codex" means either CLI alone runs it; "Claude and Codex" means
-it needs both.
+it needs both. A parenthesis names optional roles that need one CLI.
 
 `review-chain` is the full chain with one `implementer` role.
 `review-chain-lite` drops the ELI5 rendering, the review pre-pass, the
@@ -991,9 +995,17 @@ The menu:
 | --- | --- | --- | --- |
 | `worker` | Opus | `gpt-6-sol` | A task the lead can specify. No role of its own: its prompt is the whole brief. It launches its own explorers through `ccc`. |
 | `worker-high` | Fable | `gpt-6-astra` | The same worker for hard tasks and tasks that need judgement, and any review lens the menu lacks. |
+| `worker-haiku` | Haiku | — | The same worker, always on Claude Haiku: cheap and fast, for simple, well-specified tasks. |
+| `worker-sonnet` | Sonnet | — | The same worker, always on Claude Sonnet: mid-tier. |
+| `worker-opus` | Opus | — | The same worker, always on Claude Opus. |
+| `worker-fable` | Fable | — | The same worker, always on Claude Fable: the strongest. |
 | `explorer` | Opus | `gpt-6-luna` | A few related questions that reading files answers; a cited report. |
 | `contrarian` | Fable | `gpt-6-sol` | Fact-checks a document against its sources and what it answers, and argues both cases; a report the lead weighs. |
 | `code-reviewer` | Opus | `gpt-6-sol` | One code change: correctness, error handling, security, tests, quality and reuse; a findings file the lead weighs. |
+
+The four `worker-<model>` roles are Claude only (`harness: claude`): they are
+how the lead picks a specific model. `worker` and `worker-high` run on
+whichever harness ccc picks.
 
 The lead runs on Fable with files, the shell and `ccc` (`[edit, run]`), and
 no web, MCP or in-session subagent tools: anything that needs them is one
@@ -1011,7 +1023,7 @@ its context fills on a long job. Delegation and the journal slow that, they
 do not stop it. A long, well-specified software change belongs in a review
 chain, whose orchestrator never reads the work and can run for days.
 
-**The workers' reach.** Both workers are unrestricted (`toolsets:
+**The workers' reach.** All six workers are unrestricted (`toolsets:
 unrestricted`, [Tool sets](#tool-sets)). On Claude that is every built-in
 tool — web access, cron and remote triggers that outlast the run,
 in-session subagents — and every tool of every MCP server Claude Code loads
@@ -1164,7 +1176,10 @@ for its runs under Claude:
 
 - `cache_ttl: 1h`: `orchestrator`, `project-orchestrator`,
   `burndown-orchestrator`, `triage-orchestrator` and `coder-supervisor`,
-  which wait on background runs or a coder between requests.
+  which wait on background runs or a coder between requests; and
+  `freeform`'s `worker-haiku`, `worker-sonnet`, `worker-opus` and
+  `worker-fable`, a deliberate operator setting with no measured basis yet:
+  they may wait on their own explorers between requests.
 - No key, so Claude Code's default: `lead` and `experimenter`, which a
   replay of November's session logs found better on the hour (they wait on
   long commands or a human).
@@ -1290,7 +1305,7 @@ holds the subagent tools, and everything else, without naming any set.
 of a tool list: no `tools` key is emitted, and on Claude the role gets every
 built-in tool, including any Claude Code adds later, and every MCP server
 connected to the session. It is a word someone wrote, never an omission; the
-shipped roles that use it are `freeform`'s two workers. It is accepted at
+shipped roles that use it are `freeform`'s six workers. It is accepted at
 every tier like a list, so a variant can restrict an unrestricted template
 role with a list at `[roles.<id>]`, or the reverse. Beside it, `tools`
 extras are an error naming the role; another string is an error; a

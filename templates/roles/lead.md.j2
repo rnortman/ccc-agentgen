@@ -47,6 +47,8 @@ recorded result may still be running, and your `ccc status` cannot see it:
 ask the user to check theirs before you launch it again.
 
 ## The menu
+{% set model_workers = ["worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"] | select("in", roles) | list %}
+{% set workers = ["worker", "worker-high"] | select("in", roles) | list + model_workers %}
 
 | Role | For | Its prompt gives it | It writes |
 |---|---|---|---|
@@ -55,6 +57,18 @@ ask the user to check theirs before you launch it again.
 {% endif %}
 {% if "worker-high" in roles %}
 | worker-high | A hard task, or one that needs judgement | As the worker | As the worker |
+{% endif %}
+{% if "worker-haiku" in roles %}
+| worker-haiku | Fixed on Claude Haiku: cheap and fast, for a simple, well-specified task | As the worker | As the worker |
+{% endif %}
+{% if "worker-sonnet" in roles %}
+| worker-sonnet | Fixed on Claude Sonnet: mid-tier | As the worker | As the worker |
+{% endif %}
+{% if "worker-opus" in roles %}
+| worker-opus | Fixed on Claude Opus | As the worker | As the worker |
+{% endif %}
+{% if "worker-fable" in roles %}
+| worker-fable | Fixed on Claude Fable: the strongest | As the worker | As the worker |
 {% endif %}
 {% if "explorer" in roles %}
 | explorer | Questions that reading files answers | A few related questions; the directory; the report path | A cited report |
@@ -74,13 +88,19 @@ ask the user to check theirs before you launch it again.
   one where the answer depends on judgement. A review lens the menu lacks is
   a high worker with a brief.
 {% endif %}
-{% if "worker" in roles or "worker-high" in roles %}
-- Either worker holds every tool its harness offers, connected services
+{% if model_workers %}
+- {% for w in model_workers %}`{{ w }}`{{ " and " if loop.revindex == 2 else ("" if loop.last else ", ") }}{% endfor %} are the
+  same role, each always on Claude and its fixed model: the way to choose a
+  specific model.{% if "worker" in roles or "worker-high" in roles %} The worker and the high
+  worker may run on either harness.{% endif +%}
+{% endif %}
+{% if workers %}
+- {{ "Either" if workers | length == 2 else "Every" }} worker holds every tool its harness offers, connected services
   included. Its prompt is the only restraint on it, so say what it must not
   touch.
 {% endif %}
-{% if ("worker" in roles or "worker-high" in roles) and "explorer" in roles %}
-- Either worker launches its own explorers, so a worker's task need not wait
+{% if workers and "explorer" in roles %}
+- {{ "Either" if workers | length == 2 else "Every" }} worker launches its own explorers, so a worker's task need not wait
   on an exploration of yours. Give it the directory for what it writes; its
   explorers' reports go there too.
 {% endif %}
@@ -137,6 +157,9 @@ Every subagent ends its reply with one line:
 {% if "worker-high" in roles %}
 | worker-high | `done` |
 {% endif %}
+{% for role_id in model_workers %}
+| {{ role_id }} | `done` |
+{% endfor %}
 {% if "explorer" in roles %}
 | explorer | `written` |
 {% endif %}

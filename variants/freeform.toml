@@ -22,6 +22,21 @@ codex_model = "gpt-6-astra"
 model = "claude-fable-5-2[1M]"
 codex_model = "gpt-6-astra"
 
+# The same worker pinned to one Claude model each; the templates set
+# `harness: claude`, so the codex keys of [defaults] are dropped. Unrestricted
+# like `worker`: TODO(freeform-worker-mcp-reach) covers them too.
+[roles.worker-haiku]
+model = "claude-haiku-5-5"
+
+[roles.worker-sonnet]
+model = "claude-sonnet-5-5"
+
+[roles.worker-opus]
+model = "claude-opus-5-5[1M]"
+
+[roles.worker-fable]
+model = "claude-fable-5-2[1M]"
+
 [roles.explorer]
 effort = "low"
 model = "claude-opus-5-5[1M]"

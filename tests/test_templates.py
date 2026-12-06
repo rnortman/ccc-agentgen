@@ -488,7 +488,7 @@ def _template_frontmatter(role_id: str) -> dict:
 
 
 # The only role templates that opt out of a tool list.
-UNRESTRICTED_TEMPLATES = {"worker", "worker-high"}
+UNRESTRICTED_TEMPLATES = {"worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"}
 
 
 def test_every_role_template_declares_toolsets_not_tools():

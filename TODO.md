@@ -97,9 +97,9 @@ The entry for `ccc`, not yet filed in ccc; the owner files it:
 
 ## `freeform-worker-mcp-reach`
 
-The `freeform` variant's two unrestricted workers (`worker`, `worker-high`)
-read the web and, on Claude, hold every tool of every MCP server and
-claude.ai connector — mail, chat, the forge, drives — of whichever account
+The `freeform` variant's six unrestricted workers (`worker`, `worker-high`
+and the four model-pinned `worker-<model>` roles) read the web and, on
+Claude, hold every tool of every MCP server and claude.ai connector — mail, chat, the forge, drives — of whichever account
 ccc launches them under (any `[claude] profiles` entry, or the ambient
 login), plus the `.mcp.json` of the directory they run in. Nothing narrows that per launch, so a web page that injects
 instructions into a worker can reach all of it.
