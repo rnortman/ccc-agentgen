@@ -13,6 +13,20 @@
   launch of one of them (exit 2). Redeploy `freeform` to get them; an `[agents.<type>]` override in your ccc config can re-pin their
   models, and the MCP-reach caution of the README's Freeform section applies
   to them as to the other workers.
+- **New: a quota cost model fitted from the usage records.** It estimates
+  how much of a subscription's usage quota each kind of token costs, per LLM
+  model. `scripts/quota_dataset.py` joins the gathered usage records to the
+  quota readings claude-usage-mqtt logs (read by `scripts/quota_readings.py`),
+  attributes each call to a profile by time, and writes one observation per
+  pair of consecutive readings to `quota-observations.jsonl`.
+  `scripts/quota_fit.py` fits the rise in quota against tokens per model and
+  token category (non-negative least squares over hourly bins, with bootstrap
+  intervals) and writes `cost-model.json` and `fit-report.txt` to
+  `~/.local/state/ccc-agentgen/`. The report compares the model with two
+  fits that price quota at API list price, and checks it against profiles
+  held out of the fit. Which profiles train the fit, and their quota tiers,
+  are set in `~/.config/ccc-agentgen/usage-profiles.toml`. README: **Quota
+  cost model**.
 - **New: usage records from every host.** `scripts/usage_collect.py` runs
   `scripts/usage_extract.py` on each host named in
   `~/.config/ccc-agentgen/usage-hosts.toml`, locally or over ssh, and
