@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **New: the usage scripts can report quota instead of dollars.**
+  `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
+  `--cost-model [FILE]` (by default the `cost-model.json` that
+  `scripts/quota_fit.py` writes, see the next entry) and `--window KEY`
+  (default `seven_day`), and then report percent of a seat's quota for that
+  window. `agent_usage.py` adds `quota %` and `uncost` (tokens the cost model
+  cannot price) columns beside `cost $` and ranks rows by quota;
+  `cache_ttl_model.py` compares the 5-minute and 1-hour cache TTLs in quota
+  terms, for the models the cost model prices both cache writes for. Tokens
+  left uncosted are listed on stderr, and an unusable cost-model file is an
+  error (exit 1). Without `--cost-model` the output is unchanged, except
+  that `cache_ttl_model.py` now shows `-` rather than `unclear` for a row
+  with nothing costed. README: **Quota cost model**.
+- **Fix:** `agent_usage.py --source ccc` now books one-hour cache writes as
+  one-hour writes.
 - **New: a quota cost model fitted from the usage records.** It estimates
   how much of a subscription's usage quota each kind of token costs, per LLM
   model. `scripts/quota_dataset.py` joins the gathered usage records to the

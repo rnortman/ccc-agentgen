@@ -345,6 +345,17 @@ def test_end_to_end_recovers_coefficients_and_writes_the_format(tmp_path):
     assert f"{HAIKU} output: " in text and f"{OPUS} input: " in text
 
 
+def test_written_cost_model_loads_through_cost_model(tmp_path):
+    cm = importlib.import_module("cost_model")
+    assert qf.FORMAT is cm.FORMAT
+    run(tmp_path, synth({"alpha": 1.0, "beta": 1.0}, linear(COEF)), "--bootstrap", "0",
+        "--model-out", str(tmp_path / "cost-model.json"))
+    model = json.loads((tmp_path / "cost-model.json").read_text())
+    cw = cm.load(tmp_path / "cost-model.json")
+    assert (cw.tier, cw.unit, cw.per_tokens, cw.created) == ("big", "percent", 1_000_000, model["created"])
+    assert cw.models == model["windows"]["seven_day"]["models"]
+
+
 def test_reference_fits_recover_their_constants(tmp_path):
     per_model = {OPUS: 0.5, SONNET: 2.0}
     lines = synth({"alpha": 1.0, "beta": 1.0}, list_price(per_model), rounding=False,

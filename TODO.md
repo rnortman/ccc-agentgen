@@ -5,10 +5,13 @@
 Two prompt-cache TTL questions are open. In-process Task subagents follow
 `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, which ccc does not set; the
 November replay found `task:general-purpose` better on 1h, and its default
-is 5m. And whether subscription quota weights 1h cache writes above 5m
-writes, as API list prices do, is not known: run one workload with
+is 5m. And how subscription quota weights 1h cache writes against 5m
+writes: where the fitted cost model has both write coefficients for an LLM
+model, `scripts/cache_ttl_model.py --cost-model --by agent,model` replays
+the logs under it; for the models where it has not, run one workload with
 `CCC_CACHE_TTL_ALL=1h` and again without, and compare how far the usage
-meter moves. If it does not, the `5m` defaults save nothing.
+meter moves. If quota does not weight them apart, the `5m` defaults save
+nothing.
 
 ## `correctness-plan-out-check-recomputes-today-on-cold-resume`
 

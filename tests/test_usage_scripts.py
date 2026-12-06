@@ -14,6 +14,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 au = importlib.import_module("agent_usage")
 ct = importlib.import_module("cache_ttl_model")
+cm = importlib.import_module("cost_model")
 
 MODEL = "claude-opus-5"  # $5 input, $25 output, $0.50 cache read per million
 
@@ -166,6 +167,160 @@ def test_agent_usage_counts_bad_lines(tmp_path):
     assert sc.tallies[("alpha", MODEL)].requests == 1
 
 
+# Percent per thousand tokens; input is not fitted.
+COEF = {"input": None, "cache_write_5m": 2.0, "cache_write_1h": 4.0, "cache_read": 0.1, "output": 10.0}
+
+
+def cost_model_file(tmp_path: Path, coef: dict | None = None, models: dict | None = None) -> Path:
+    window = {"unit": "percent", "tier": "premium", "per_tokens": 1000,
+              "models": models if models is not None else {MODEL: dict(COEF, **(coef or {}))}}
+    path = tmp_path / "cost-model.json"
+    path.write_text(json.dumps({"kind": "cost-model", "format": 1, "created": "2026-12-06T00:00:00Z",
+                                "windows": {"seven_day": window}}))
+    return path
+
+
+def quota(inp=0, w5=0, w1=0, read=0, out=0) -> float:
+    """COEF's cost of these token counts; input is uncosted."""
+    return (w5 * 2.0 + w1 * 4.0 + read * 0.1 + out * 10.0) / 1000
+
+
+def test_agent_usage_apply_cost_model(usage_tree, tmp_path):
+    cw = cm.load(cost_model_file(tmp_path))
+    base = au.scan([usage_tree], None, None, None).tallies
+    left = au.apply_cost_model(base, au.FIELDS["transcripts"], cw)
+    got = {k: (round(t.quota, 9), t.uncosted) for k, t in base.items()}
+    assert got == {
+        ("alpha", MODEL): (round(quota(w1=50, read=40, out=12), 9), 101),
+        ("alpha", "mystery-model"): (0.0, 15),
+        ("bravo", MODEL): (round(quota(out=3), 9), 7),
+        ("task:helper", MODEL): (round(quota(out=4), 9), 4),
+        ("(interactive)", MODEL): (round(quota(out=10), 9), 9),
+    }
+    assert left == {(MODEL, "input"): 121, ("mystery-model", "input"): 5, ("mystery-model", "output"): 10}
+    grouped = au.regroup(base, au.FIELDS["transcripts"], ["model"])
+    assert grouped[(MODEL,)].quota == pytest.approx(quota(w1=50, read=40, out=29))
+    assert grouped[(MODEL,)].uncosted == 121
+
+
+def test_agent_usage_rows_order_and_share_by_measure():
+    a = au.Tally(cost=3.0, quota=1.0)
+    b = au.Tally(cost=1.0, quota=3.0)
+    grouped = {("a",): a, ("b",): b}
+    assert [(k, s) for k, _t, s, _p in au.rows(grouped, ["agent"])] == [(("a",), 0.75), (("b",), 0.25)]
+    assert [(k, s) for k, _t, s, _p in au.rows(grouped, ["agent"], "quota")] == [
+        (("b",), 0.75), (("a",), 0.25)]
+    assert [s for *_, s in au.rows({("x",): au.Tally()}, ["model"], "quota")] == [0.0]
+
+
+def test_agent_usage_main_with_cost_model(usage_tree, tmp_path, capsys):
+    path = cost_model_file(tmp_path)
+    assert au.main(["--root", str(usage_tree), "--cost-model", str(path)]) == 0
+    out, err = capsys.readouterr()
+    lines = out.splitlines()
+    assert lines[0] == ("quota %: percent of a premium seat's seven_day quota, by the cost model "
+                        f"created 2026-12-06T00:00:00Z ({path})")
+    assert lines[1] == ""
+    assert "quota %" in lines[2] and "uncost" in lines[2]
+    assert lines[2].index("cost $") < lines[2].index("quota %") < lines[2].index("share")
+    alpha = next(ln for ln in lines if ln.startswith(f"alpha / {MODEL}"))
+    assert f"{quota(w1=50, read=40, out=12):.3f}" in alpha and " 101 " in alpha
+    total = next(ln for ln in lines if ln.startswith("TOTAL"))
+    assert f"{quota(w1=50, read=40, out=29):.3f}" in total
+    assert "tokens the cost model does not cost:" in err
+    assert "mystery-model (no entry) 15" in err
+    assert f"{MODEL} input 121" in err
+
+
+def test_agent_usage_main_cost_model_csv(usage_tree, tmp_path, capsys):
+    path = cost_model_file(tmp_path)
+    assert au.main(["--root", str(usage_tree), "--cost-model", str(path), "--csv"]) == 0
+    out, err = capsys.readouterr()
+    header = out.splitlines()[0].split(",")
+    assert header[header.index("cost_usd") + 1:] == ["quota_percent", "uncosted_tokens", "share",
+                                                    "pool_share"]
+    assert "quota %: percent" in err and "quota %" not in out
+    first = out.splitlines()[1].split(",")
+    assert first[:2] == ["alpha", MODEL]
+    assert first[header.index("quota_percent")] == f"{quota(w1=50, read=40, out=12):.6f}"
+
+
+def test_agent_usage_main_without_cost_model(usage_tree, capsys):
+    assert au.main(["--root", str(usage_tree)]) == 0
+    out, err = capsys.readouterr()
+    assert "quota" not in out and "uncost" not in out and "cost model" not in err
+    assert au.main(["--root", str(usage_tree), "--csv"]) == 0
+    out, _err = capsys.readouterr()
+    assert out.splitlines()[0].endswith("cost_usd,share,pool_share")
+
+
+def test_agent_usage_window_without_cost_model_is_a_usage_error(capsys):
+    with pytest.raises(SystemExit) as e:
+        au.main(["--window", "seven_day"])
+    assert e.value.code == 2
+    assert "--window needs --cost-model" in capsys.readouterr().err
+
+
+def test_agent_usage_unusable_cost_model_exits_before_scanning(tmp_path, capsys, monkeypatch):
+    def no_scan(*a, **kw):
+        raise AssertionError("scanned")
+    monkeypatch.setattr(au, "scan", no_scan)
+    monkeypatch.setattr(au, "scan_ccc", no_scan)
+    root = str(tmp_path / "no-such-root")
+    path = cost_model_file(tmp_path)
+    assert au.main(["--root", root, "--cost-model", str(path), "--window", "five_hour"]) == 1
+    assert capsys.readouterr().err.startswith(f"agent_usage.py: {path}: no window 'five_hour'")
+    assert au.main(["--root", root, "--cost-model", str(tmp_path / "missing.json")]) == 1
+    assert "cannot read" in capsys.readouterr().err
+    assert au.main(["--source", "ccc", "--audit-dir", root, "--cost-model", str(tmp_path / "x")]) == 1
+
+
+def test_agent_usage_cost_model_default_file(usage_tree, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    (tmp_path / "state" / "ccc-agentgen").mkdir(parents=True)
+    path = cost_model_file(tmp_path / "state" / "ccc-agentgen")
+    assert au.main(["--root", str(usage_tree), "--cost-model"]) == 0
+    assert f"({path})" in capsys.readouterr().out.splitlines()[0]
+
+
+def audit_dir(tmp_path: Path, model_usage: dict) -> Path:
+    d = tmp_path / "audit"
+    write(d / "tr1.jsonl", [
+        {"t": "spawn", "inv": "i1", "agent": "impl", "harness": "claude", "profile": "p1", "cwd": "/w"},
+        {"t": "start", "inv": "i1", "cmd": "run"},
+        {"t": "end", "inv": "i1", "ts": ts(5), "session": "s1", "native": {"modelUsage": model_usage}},
+    ])
+    return d
+
+
+def mu(model: str, total: int, w5: int | None = None, w1: int | None = None) -> dict:
+    d = {"canonicalModel": model, "inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 3,
+         "cacheCreationInputTokens": total, "costUSD": 0.5}
+    if w5 is not None:
+        d["cacheCreationEphemeral5mInputTokens"] = w5
+    if w1 is not None:
+        d["cacheCreationEphemeral1hInputTokens"] = w1
+    return d
+
+
+def test_scan_ccc_books_cache_writes_by_ttl(tmp_path):
+    d = audit_dir(tmp_path, {
+        "split": mu(MODEL, 100, 30, 70),
+        "nosplit": mu("m-nosplit", 50),
+        "half": mu("m-half", 50, w5=50),
+        "badsum": mu("m-badsum", 50, 10, 10),
+    })
+    base, unpriced = au.scan_ccc(d, None, None, None)
+    got = {k[-1]: (t.cache_write_5m, t.cache_write_1h) for k, t in base.items()}
+    assert got == {MODEL: (30, 70), "m-nosplit": (50, 0), "m-half": (50, 0), "m-badsum": (50, 0)}
+    assert unpriced == {}
+    cw = cm.load(cost_model_file(tmp_path))
+    au.apply_cost_model(base, au.FIELDS["ccc"], cw)
+    split = base[("impl", "(unindexed)", "p1", "claude", MODEL)]
+    assert split.quota == pytest.approx(quota(w5=30, w1=70, read=3, out=2))
+    assert split.cost == 0.5
+
+
 # cache_ttl_model
 
 
@@ -244,7 +399,7 @@ def test_cache_ttl_causes_and_stats(ttl_tree):
     assert hit.saved_by_1h == pytest.approx(cost(inp=10, w5=1100, out=10) - cost(inp=10, read=1000, w1=100, out=10))
     miss = causes[("misser", "user message")]
     assert miss.n == 1
-    assert stats == {"files": 3, "unanswered": 1}
+    assert stats == {"files": 3, "unanswered": 1, "left_out": {}, "uncosted_tokens": {}}
 
 
 def test_cache_ttl_window_on_start(ttl_tree):
@@ -253,3 +408,137 @@ def test_cache_ttl_window_on_start(ttl_tree):
     rows, _causes, _stats = ct.run(ttl_args(ttl_tree, since=dt(60)))
     # The first in-window request of a chain keeps its predecessor.
     assert dict(rows[("hitter", MODEL)].buckets) == {"5-60m": 1}
+
+
+def test_cache_ttl_costs_by_cost_model(ttl_tree, tmp_path):
+    cw = cm.load(cost_model_file(tmp_path))
+    rows, causes, stats = ct.run(ttl_args(ttl_tree), cw)
+    r = rows[("hitter", MODEL)]
+    first_1h, first_5m = quota(inp=10, w1=1000, out=10), quota(inp=10, w5=1000, out=10)
+    hit = quota(inp=10, read=1000, w1=100, out=10)
+    hit_as_5m_miss = quota(inp=10, w5=1100, out=10)
+    assert r.actual == pytest.approx(first_1h + hit)
+    assert r.cf_1h == pytest.approx(first_1h + hit)
+    assert r.cf_5m_lo == pytest.approx(first_5m + hit_as_5m_miss)
+    assert r.cf_5m_hi == pytest.approx(first_5m + hit_as_5m_miss)
+    m = rows[("misser", MODEL)]
+    assert m.cf_1h == pytest.approx(first_1h + quota(inp=10, read=1000, out=10))
+    assert m.cf_5m_lo == pytest.approx(2 * first_5m)
+    assert causes[("hitter", "tool: Bash")].saved_by_1h == pytest.approx(hit_as_5m_miss - hit)
+    # Eight costed requests with 10 input tokens each, which COEF does not cost.
+    assert stats["uncosted_tokens"] == {(MODEL, "input"): 80}
+    assert stats["left_out"] == {}
+    assert all(row.unpriced == 0 for row in rows.values())
+
+
+def test_cache_ttl_cost_model_without_a_ttl_coefficient_leaves_requests_out(ttl_tree, tmp_path):
+    cw = cm.load(cost_model_file(tmp_path, coef={"cache_write_1h": None}))
+    rows, causes, stats = ct.run(ttl_args(ttl_tree), cw)
+    assert stats["left_out"] == {MODEL: 8}
+    assert stats["uncosted_tokens"] == {}
+    assert causes == {}
+    r = rows[("hitter", MODEL)]
+    assert (r.requests, r.unpriced, r.actual, r.cf_1h, r.cf_5m_lo, r.cf_5m_hi) == (2, 2, 0, 0, 0, 0)
+    assert dict(r.buckets) == {"first": 1, "5-60m": 1}
+    assert ct.verdict(r) == "-"
+
+
+def test_cache_ttl_verdict_of_a_row_with_nothing_costed():
+    assert ct.verdict(ct.Row(requests=3, unpriced=3)) == "-"
+    assert ct.verdict(ct.Row(requests=3, unpriced=2, cf_1h=1.0, cf_5m_lo=2.0, cf_5m_hi=2.0)) == "1h"
+
+
+def test_cache_ttl_tables_with_cost_model(ttl_tree, tmp_path, capsys):
+    other = "claude-other"
+    write(ttl_tree / "p" / "other.jsonl", [setting("hitter"), api(0, model=other), resp("o1", 5, model=other)])
+    path = cost_model_file(tmp_path)
+    cw = cm.load(path)
+    rows, causes, stats = ct.run(ttl_args(ttl_tree, by=["agent"]), cw)
+    ct.print_tables(rows, causes, stats, ["agent"], 5, cw)
+    out, err = capsys.readouterr()
+    lines = out.splitlines()
+    assert lines[0] == cw.caption()
+    assert lines[1].startswith("Requests by start-to-start gap")
+    hdr = next(ln for ln in lines if ln.startswith("agent "))
+    assert "actual %" in hdr and "1h %" in hdr and "5m % (range)" in hdr and "$" not in hdr
+    hitter = next(ln for ln in lines if ln.startswith("hitter "))
+    first_1h, hit = quota(w1=1000, out=10), quota(read=1000, w1=100, out=10)
+    assert f"{first_1h + hit:.3f}" in hitter
+    assert hitter.endswith("*")
+    misser = next(ln for ln in lines if ln.startswith("misser "))
+    assert not misser.endswith("*")
+    assert "1h saved %" in out
+    assert ("1 requests on models the cost model cannot compare (no coefficient for 5-minute writes, "
+            f"1-hour writes or reads) are counted in reqs but not in cost: {other} (1)") in err
+    assert ("tokens in categories the cost model does not cost are in no figure and are the same "
+            f"under every TTL: {MODEL} input 80") in err
+    assert "unpriced models" not in err
+
+
+def test_cache_ttl_tables_without_cost_model(ttl_tree, capsys):
+    rows, causes, stats = ct.run(ttl_args(ttl_tree))
+    ct.print_tables(rows, causes, stats, ["agent", "model"], 5)
+    out, err = capsys.readouterr()
+    assert out.startswith("Requests by start-to-start gap")
+    assert "actual $" in out and "1h saved $" in out and "%" not in out.splitlines()[2]
+    assert "cost model" not in out + err
+    ct.write_csv(rows, ["agent", "model"])
+    out, err = capsys.readouterr()
+    assert out.splitlines()[0].endswith(
+        "actual_usd,ttl_1h_usd,ttl_5m_optimistic_usd,ttl_5m_pessimistic_usd,best")
+    assert err == ""
+
+
+def test_cache_ttl_csv_with_cost_model(ttl_tree, tmp_path, capsys):
+    cw = cm.load(cost_model_file(tmp_path, coef={"cache_read": None}))
+    rows, _causes, _stats = ct.run(ttl_args(ttl_tree), cw)
+    ct.write_csv(rows, ["agent", "model"], cw)
+    out, err = capsys.readouterr()
+    assert err.strip() == cw.caption()
+    header, *body = out.splitlines()
+    assert header.split(",")[-6:] == ["actual_percent", "ttl_1h_percent", "ttl_5m_optimistic_percent",
+                                      "ttl_5m_pessimistic_percent", "best", "left_out_requests"]
+    hitter = next(row.split(",") for row in body if row.startswith("hitter,"))
+    assert hitter[-2:] == ["-", "2"]
+
+
+def test_cache_ttl_main_with_cost_model(ttl_tree, tmp_path, capsys):
+    path = cost_model_file(tmp_path)
+    assert ct.main(["--root", str(ttl_tree), "--cost-model", str(path), "--by", "agent,model"]) == 0
+    out, _err = capsys.readouterr()
+    assert out.splitlines()[0].startswith("quota %: percent of a premium seat's seven_day quota")
+    assert "actual %" in out
+    assert ct.main(["--root", str(ttl_tree), "--cost-model", str(path), "--csv"]) == 0
+    out, err = capsys.readouterr()
+    assert "actual_percent" in out and "quota %" in err
+
+
+def test_cache_ttl_main_csv_lists_what_cost_leaves_out(ttl_tree, tmp_path, capsys):
+    other = "claude-other"
+    write(ttl_tree / "p" / "other.jsonl", [setting("hitter"), api(0, model=other), resp("o1", 5, model=other)])
+    path = cost_model_file(tmp_path)
+    assert ct.main(["--root", str(ttl_tree), "--cost-model", str(path), "--csv"]) == 0
+    _out, err = capsys.readouterr()
+    assert f"are counted in reqs but not in cost: {other} (1)" in err
+    assert f"under every TTL: {MODEL} input 80" in err
+    assert ct.main(["--root", str(ttl_tree), "--csv"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_cache_ttl_window_without_cost_model_is_a_usage_error(capsys):
+    with pytest.raises(SystemExit) as e:
+        ct.main(["--window", "seven_day"])
+    assert e.value.code == 2
+    assert "--window needs --cost-model" in capsys.readouterr().err
+
+
+def test_cache_ttl_unusable_cost_model_exits_before_scanning(tmp_path, capsys, monkeypatch):
+    def no_run(*a, **kw):
+        raise AssertionError("scanned")
+    monkeypatch.setattr(ct, "run", no_run)
+    root = str(tmp_path / "no-such-root")
+    path = cost_model_file(tmp_path)
+    assert ct.main(["--root", root, "--cost-model", str(path), "--window", "five_hour"]) == 1
+    assert capsys.readouterr().err.startswith(f"cache_ttl_model.py: {path}: no window 'five_hour'")
+    assert ct.main(["--root", root, "--cost-model", str(tmp_path / "missing.json")]) == 1
+    assert "cannot read" in capsys.readouterr().err
