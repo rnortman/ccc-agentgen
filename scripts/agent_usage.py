@@ -45,6 +45,18 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from session_log import (  # noqa: E402
+    Request,
+    SessionFile,
+    cache_writes,
+    iter_session_files,
+    parse_ts,
+    read_session_file,
+    session_label,
+    subagent_label,
+)
+
 # $ per million tokens: input, output, cache read. Cache writes are 1.25x
 # input (5-minute TTL) and 2x input (1-hour TTL) on every model.
 # Matched by prefix, longest first, so "claude-opus-5-5" beats "claude-opus-5".
@@ -128,6 +140,8 @@ class Tally:
         self.sessions |= other.sessions
 
 
+# TODO(quality-usage-dict-round-trip-through-request): price a Request or its token
+# counts directly instead of an API-shaped usage dict built from one.
 def request_cost(model: str, usage: dict) -> float | None:
     prices = price_for(model)
     if prices is None:
@@ -152,47 +166,9 @@ def request_cost(model: str, usage: dict) -> float | None:
     return dollars * mult
 
 
-def cache_writes(usage: dict) -> tuple[int, int]:
-    total = usage.get("cache_creation_input_tokens") or 0
-    split = usage.get("cache_creation")
-    if isinstance(split, dict):
-        w5 = split.get("ephemeral_5m_input_tokens") or 0
-        w1 = split.get("ephemeral_1h_input_tokens") or 0
-        if w5 + w1 == total:
-            return w5, w1
-    # No TTL breakdown: assume the 5-minute price.
-    return total, 0
-
-
-def parse_ts(s: str | None) -> datetime | None:
-    if not s:
-        return None
-    try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
 def parse_date(s: str) -> datetime:
     d = datetime.fromisoformat(s)
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
-
-
-def session_label(agent_setting: str | None, entrypoint: str | None) -> str:
-    """The agent a top-level session's usage is attributed to."""
-    if agent_setting:
-        return agent_setting
-    return "(interactive)" if entrypoint == "cli" else "(sdk, no agent)"
-
-
-def subagent_label(path: Path) -> str:
-    """The agent an in-process subagent's log is attributed to, from its .meta.json."""
-    agent_type = None
-    try:
-        agent_type = json.loads(path.with_suffix(".meta.json").read_text()).get("agentType")
-    except (OSError, ValueError):
-        pass
-    return f"task:{agent_type or '(unknown)'}"
 
 
 class Scanner:
@@ -207,115 +183,61 @@ class Scanner:
 
     def scan_session_file(self, path: Path) -> None:
         """A top-level session: attribute by its agent-setting line."""
-        agent = None
-        entrypoint = None
-        records = []
-        with path.open("rb") as fh:
-            for raw in fh:
-                if b'"agent-setting"' in raw:
-                    try:
-                        agent = json.loads(raw).get("agentSetting") or agent
-                    except ValueError:
-                        self.bad_lines += 1
-                    continue
-                if b'"usage"' not in raw:
-                    if entrypoint is None and b'"entrypoint"' in raw:
-                        try:
-                            entrypoint = json.loads(raw).get("entrypoint")
-                        except ValueError:
-                            pass
-                    continue
-                rec = self._usage_record(raw)
-                if rec:
-                    records.append(rec)
-                    if entrypoint is None:
-                        entrypoint = rec[4]
-        self._record(session_label(agent, entrypoint), path.stem, records)
+        sf = self._read(path)
+        self._record(session_label(sf.agent_setting, sf.entrypoint), path.stem, sf.requests)
 
     def scan_subagent_file(self, path: Path, session: str) -> None:
-        agent = subagent_label(path)
-        records = []
-        with path.open("rb") as fh:
-            for raw in fh:
-                if b'"usage"' in raw:
-                    rec = self._usage_record(raw)
-                    if rec:
-                        records.append(rec)
-        self._record(agent, session, records)
+        self._record(subagent_label(path), session, self._read(path).requests)
 
-    def _usage_record(self, raw: bytes):
-        try:
-            d = json.loads(raw)
-        except ValueError:
-            self.bad_lines += 1
-            return None
-        if d.get("type") != "assistant":
-            return None
-        msg = d.get("message") or {}
-        usage = msg.get("usage")
-        model = msg.get("model") or "?"
-        if not usage or model == "<synthetic>":
-            return None
-        ts = parse_ts(d.get("timestamp"))
+    def _read(self, path: Path) -> SessionFile:
+        sf = read_session_file(path, triggers=False)
+        self.bad_lines += sf.bad_lines
+        return sf
+
+    def _in_window(self, req: Request) -> bool:
+        """A request with no timestamp passes."""
+        ts = req.ts
         if self.since and ts and ts < self.since:
-            return None
+            return False
         if self.until and ts and ts >= self.until:
-            return None
-        key = (msg.get("id") or "", d.get("requestId") or d.get("uuid") or "")
-        return key, model, usage, ts, d.get("entrypoint")
+            return False
+        return True
 
-    def _record(self, agent: str, session: str, records) -> None:
-        for key, model, usage, _ts, _ep in records:
-            # One API response is logged once per content block, and resumed
-            # or forked sessions copy earlier messages: count each id once.
+    def _record(self, agent: str, session: str, requests: list[Request]) -> None:
+        for req in requests:
+            if not self._in_window(req):
+                continue
+            # Resumed or forked sessions copy earlier responses into their own
+            # file: count each response once, in the first file read.
+            key = req.key
             if key[0] and key in self.seen:
                 continue
             self.seen.add(key)
-            t = self.tallies[(agent, model)]
+            t = self.tallies[(agent, req.model)]
             t.requests += 1
             t.sessions.add(session)
-            t.input += usage.get("input_tokens") or 0
-            t.output += usage.get("output_tokens") or 0
-            t.cache_read += usage.get("cache_read_input_tokens") or 0
-            w5, w1 = cache_writes(usage)
-            t.cache_write_5m += w5
-            t.cache_write_1h += w1
-            cost = request_cost(model, usage)
+            t.input += req.input
+            t.output += req.output
+            t.cache_read += req.cache_read
+            t.cache_write_5m += req.cache_write_5m
+            t.cache_write_1h += req.cache_write_1h
+            cost = request_cost(req.model, req.usage)
             if cost is None:
                 t.unpriced_requests += 1
-                self.unpriced_models[model] += 1
+                self.unpriced_models[req.model] += 1
             else:
                 t.cost += cost
-
-
-def iter_projects(roots: list[Path], project_filter: str | None):
-    seen: set[str] = set()
-    for root in roots:
-        if not root.is_dir():
-            continue
-        for proj in sorted(root.iterdir()):
-            real = os.path.realpath(proj)
-            if real in seen or not proj.is_dir():
-                continue
-            seen.add(real)
-            if project_filter and project_filter not in proj.name:
-                continue
-            yield proj
 
 
 def scan(roots: list[Path], project_filter, since, until) -> Scanner:
     sc = Scanner(since, until)
     since_epoch = since.timestamp() if since else None
-    for proj in iter_projects(roots, project_filter):
-        for f in proj.glob("*.jsonl"):
-            # A file last written before --since holds nothing newer.
-            if since_epoch and f.stat().st_mtime < since_epoch:
-                continue
-            sc.scan_session_file(f)
-        for f in proj.glob("*/subagents/*.jsonl"):
-            if since_epoch and f.stat().st_mtime < since_epoch:
-                continue
-            sc.scan_subagent_file(f, f.parent.parent.name)
+    # A file last written before --since holds nothing newer.
+    for path, _project, session, is_subagent in iter_session_files(roots, project_filter, since_epoch):
+        if is_subagent:
+            sc.scan_subagent_file(path, session)
+        else:
+            sc.scan_session_file(path)
     return sc
 
 

@@ -1192,6 +1192,107 @@ compare how far the usage meter moves. To re-decide a role from later logs,
 run `scripts/cache_ttl_model.py --by agent,model`: a role with almost no
 gaps of 5 to 60 minutes between requests is better on `5m`.
 
+## Usage records across hosts
+
+`scripts/usage_collect.py` gathers, from every machine you run Claude Code
+on, one record per API call and the record of which account each session
+ran under. It runs `scripts/usage_extract.py` on each host and leaves the
+results on the machine you ran it on.
+
+**Hosts file.** TOML, by default
+`$XDG_CONFIG_HOME/ccc-agentgen/usage-hosts.toml` (else
+`~/.config/ccc-agentgen/usage-hosts.toml`). One table per host; the key is
+the host's label, which names its output file:
+
+```toml
+[hosts.alpha]                     # no `ssh`: the machine this runs on
+roots = ["~/.claude/projects"]
+ccc_audit = "~/.local/state/ccc/audit"
+
+[hosts.beta]
+ssh = "beta"                      # anything `ssh` accepts as a destination
+roots = ["~/.claude/projects"]
+ccc_audit = "~/.local/state/ccc/audit"
+
+[hosts.gamma]
+ssh = "svc@gamma"
+roots = ["~/.brenn-homes/app-one/.claude/projects"]
+brenn_bin = "/home/svc/brenn/bin/brenn"
+brenn_db = "/var/lib/brenn/brenn.db"
+python = "python3"                # optional, ssh hosts only; this is the default
+```
+
+- `roots` (required): the session-log directories, each holding one
+  directory per project.
+- `ccc_audit`: ccc's audit directory, for which profile each ccc run used.
+- `brenn_bin` and `brenn_db`, together: brenn's executable and store, for
+  the profile spans `brenn cc-profile-export` reports.
+- Paths are expanded (`~`) on the host they name.
+
+A label is letters, digits, `.`, `_` and `-`, not starting with `.`. An
+unknown key, a bad label or a missing file is an error before anything runs.
+
+**Command.**
+
+```
+scripts/usage_collect.py [--hosts FILE] [--out DIR] [--since ISO] [--until ISO]
+                         [--host LABEL ...]
+```
+
+`--since`/`--until` bound the calls by response time, UTC unless an offset
+is given; `--host` (repeatable) runs only the named hosts. Hosts run one
+after another in the file's order; each host's extractor messages are
+relayed on stderr under its label, followed by its counts and wall time.
+
+**What runs on a host.** The collector bundles `scripts/usage_extract.py`
+and `scripts/session_log.py` into one Python program and pipes it to
+`python -I -B -`: locally to this Python, remotely through
+`ssh -o BatchMode=yes HOST python3 -I -B - …`. The remote host needs only
+Python 3.11 or newer and a non-interactive ssh login. Nothing is installed or
+written there: the extractor reads the logs, the audit directory and, when
+configured, runs `brenn cc-profile-export`, which opens brenn's store
+read-only; it writes only to its stdout and stderr.
+
+**Output.** The directory `--out`, by default
+`$XDG_STATE_HOME/ccc-agentgen/usage-records` (else under `~/.local/state`):
+
+- `<label>.jsonl`: the host's records, one JSON object per line, each with
+  `"host"`. A successful run replaces the file whole; a failed one (non-zero
+  exit, ssh failure, a stream cut off before its end marker) leaves the
+  previous file as it was.
+- `manifest.json`: per host, when it was last collected successfully, the
+  `since`/`until` of that run, and its counts (records, files read, files
+  deleted between listing and reading, lines that could not be parsed, requests never answered (over the whole of
+  each file read, not only the window), records dropped and
+  why).
+
+A host removed from the hosts file keeps its `<label>.jsonl` and manifest
+entry until you delete them.
+
+**Records.**
+
+- `"kind":"call"`, one per API response (one per `message_id` per host):
+  `session`, `file`, `project`, `agent` (the label `agent_usage.py` reports
+  by), `subagent`; `message_id`, `request_id`, `ts` (response time),
+  `model`; token counts `input`, `cache_write_5m`, `cache_write_1h`,
+  `cache_read`, `output`; `speed`, `entrypoint`; and from the request's
+  `api-request` line (the one the response's `requestRef` names), when the
+  file has it: `start` (send time), `ttl`,
+  `trigger`, `unanswered_before`, `prev` (send time, TTL and cached size of
+  the paired request of the same model sent before it in the file) and `shared_read`.
+  No message content is in a record.
+- `"kind":"span"`, which account a session ran under: `source` `ccc` (a
+  Claude `spawn` in ccc's audit log: `profile`, `auth`, `from`, `until`),
+  `brenn` (`profile`, `from`, `until`, `origin`, `app`) or `session-owner`
+  (the session log's own `accountUuid` in `account`, with no profile or
+  times).
+
+Times are RFC 3339 UTC. Which profile a call counts against is left to the
+consumer of the records.
+
+**Exit codes.** 0 when every host succeeded; 1 when any failed (the last
+stderr line names them); 2 on a usage or hosts-file error, with nothing run.
+
 ## Development
 
 For working on the templates, variants and the tool itself.

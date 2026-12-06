@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **New: usage records from every host.** `scripts/usage_collect.py` runs
+  `scripts/usage_extract.py` on each host named in
+  `~/.config/ccc-agentgen/usage-hosts.toml`, locally or over ssh, and
+  gathers one record per API call and the account spans of ccc's audit log,
+  brenn's `cc-profile-export` and the session logs' `session-owner` lines
+  into `~/.local/state/ccc-agentgen/usage-records/`. Nothing is installed or
+  written on a remote host. `scripts/session_log.py` is the session-log
+  reader the extractor, `agent_usage.py` and `cache_ttl_model.py` now share.
+  README: **Usage records across hosts**.
+- **`scripts/agent_usage.py` and `scripts/cache_ttl_model.py` read session
+  files in path order.** Before, they read them in the directory's order.
+  Both now read logs through one shared reader, `scripts/session_log.py`.
+  `agent_usage.py` now credits a response logged in two session files (a
+  resumed or forked session's copy) to the first of the two in path order.
+  Rows with equal cost print in a fixed order. `cache_ttl_model.py` now
+  pairs a response with the request its `requestRef` names: when a session
+  had two requests in flight at once, it used to give the first response the
+  second request's send time and TTL and count the first request as
+  unanswered. Nothing else in their output changes, apart from summed costs
+  that may differ in the last printed digit.
 - **New, optional: a Claude Code hook that refuses `pgrep` and `pkill`.**
   `claude-hooks/no-pgrep-pkill.py` blocks any Bash command that runs either
   one, wrapped or not. Agents waiting with `until ! pgrep -f …` loops match

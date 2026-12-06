@@ -57,6 +57,18 @@ and D2). The fix is workflow design — a changelog author that can cut a
 release section, a tag made by a role at the ship gate — and needs the
 user's decision on what the workflow should do, not a patch.
 
+## `efficiency-hosts-collected-sequentially`
+
+`scripts/usage_collect.py` runs the hosts one after another, so a
+collection takes the sum of every host's extraction; each is an independent
+subprocess (local Python or `ssh`) writing its own `.partial` file, and each
+remote run is a full scan of that host's session logs, which grows. Running
+them at once (a thread per host around `run_process`), then updating the
+manifest and printing the per-host summaries in the hosts file's order,
+would make it take the slowest host's time. Sequential order was a design
+choice; whether concurrency is worth its interleaved stderr and threaded
+code is the decision to make.
+
 ## `experimenter-subagent-mcp-reach`
 
 The spike `experimenter`'s in-session subagents (the `subagents` tool set
@@ -94,6 +106,28 @@ The entry for `ccc`, not yet filed in ccc; the owner files it:
 
 `ccc` starts a Claude agent with every MCP server of the operator's session connected, and restricts the agent only through the `tools` list of its `--agents` entry. That list does not appear to bind in-session subagents: on Claude Code 2.1.329 a subagent started by an agent whose list was `Read`, `Agent`, `Task` reported holding every built-in tool and every tool of every connected MCP server (the model's self-report, one run, recorded by ccc-agentgen's experimenter-subagents cycle of 2026-11-20). ccc-agentgen's spike `experimenter` now runs in-session subagents, so its subagents can act on the operator's connected accounts (Forgejo, Discord, Google, remote triggers) with only prompt wording against it. Wanted: a per-agent-type way to launch Claude with no MCP servers (for example `--strict-mcp-config` with an empty config; to be verified that this also strips them from subagents), and ccc-agentgen's experimenter using it. To settle first: whether it is an agent-definition key or site config, and whether an allowlist of servers is wanted rather than all-or-nothing. Done when an experimenter session's subagent reports no MCP tools, or the owner has ruled the reach acceptable. Code site: where `src/harness/claude.rs` builds the `--agents` entry.
 ```
+
+## `extraction-unanswered-requests-unexplained`
+
+`scripts/usage_extract.py` counts, in its trailer's `unanswered`, every
+`api-request` line that no response in the same session file takes
+(`read_session_file` in `scripts/session_log.py`). Nothing is known about
+what such a line is, and no call record is written for it. In one run, a
+host whose sessions a service starts through brenn had 663 of them against
+1422 calls; two hosts whose sessions ccc and a person start had 40 against
+17779 calls and 114 against 36235. The two counts cover different requests:
+`unanswered` takes every request in each file modified since `--since`,
+whatever its time, while `calls` takes only responses inside the window,
+once per `message_id`; on the first host nearly all responses in the files
+read fall before the window, so its ratio overstates the rate. Find out what an
+unanswered request is on the first kind of host: a retry of a request that
+failed, a request cancelled before its response, a request whose response
+is logged in another file, or something else; and whether any of them is
+quota consumption that appears in no call record. If some are, the
+extractor is missing consumption there and the records need a way to carry
+it; if none are, say so where the **Usage records across hosts** section of
+`README.md` lists the manifest's counts ("requests never answered"), which
+carry the trailer's `unanswered`.
 
 ## `freeform-worker-mcp-reach`
 
@@ -249,6 +283,18 @@ contract in one place beside `instructing` means deciding which of those
 differences the format should keep, and which every reader shares — the
 size check, the read-once rule, the moves an item may be, the order
 against `result`, the failure route.
+
+## `quality-usage-dict-round-trip-through-request`
+
+`agent_usage.request_cost(model, usage)` prices an Anthropic-shaped `usage`
+dict, so its callers in `scripts/agent_usage.py` and
+`scripts/cache_ttl_model.py` build one from a `session_log.Request` through
+`Request.usage`, and `cache_ttl_model.counterfactual` builds another per
+counterfactual, for `request_cost` to take apart again with `cache_writes`.
+Pricing then has two input shapes, and a field it needs (as `speed` is)
+must be carried in both. Pricing a `Request`, or its token counts, directly
+would leave one shape; which shape the cost model prices is that model's
+design.
 
 ## `retro-spend-outside-cycles`
 
