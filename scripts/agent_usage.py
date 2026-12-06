@@ -58,7 +58,8 @@ from session_log import (  # noqa: E402
 )
 
 # $ per million tokens: input, output, cache read. Cache writes are 1.25x
-# input (5-minute TTL) and 2x input (1-hour TTL) on every model.
+# input (5-minute TTL, CACHE_WRITE_5M) and 2x input (1-hour TTL,
+# CACHE_WRITE_1H) on every model.
 # Matched by prefix, longest first, so "claude-opus-5-5" beats "claude-opus-5".
 PRICES: dict[str, tuple[float, float, float]] = {
     "claude-fable-5-2": (8.00, 40.00, 0.20),
@@ -83,6 +84,8 @@ PRICES: dict[str, tuple[float, float, float]] = {
     "claude-3-5-haiku": (0.80, 4.00, 0.08),
 }
 _PRICE_KEYS = sorted(PRICES, key=len, reverse=True)
+CACHE_WRITE_5M = 1.25
+CACHE_WRITE_1H = 2.0
 
 # Fast mode multiplies the whole price list by 2 on the models that offer it.
 FAST_MULTIPLIER = 2.0
@@ -114,6 +117,19 @@ def price_for(model: str) -> tuple[float, float, float] | None:
         if model.startswith(key):
             return PRICES[key]
     return None
+
+
+def category_price(model: str, category: str) -> float | None:
+    """$ per million tokens of one token category (`input`, `cache_write_5m`,
+    `cache_write_1h`, `cache_read`, `output`), without the fast-mode and
+    long-prompt multipliers; None for a model without a price."""
+    prices = price_for(model)
+    if prices is None:
+        return None
+    p_in, p_out, p_read = prices
+    return {"input": p_in, "cache_write_5m": p_in * CACHE_WRITE_5M,
+            "cache_write_1h": p_in * CACHE_WRITE_1H, "cache_read": p_read,
+            "output": p_out}[category]
 
 
 @dataclass
@@ -158,8 +174,8 @@ def request_cost(model: str, usage: dict) -> float | None:
         mult *= HAIKU55_LONG_MULTIPLIER
     dollars = (
         inp * p_in
-        + w5 * p_in * 1.25
-        + w1 * p_in * 2.0
+        + w5 * p_in * CACHE_WRITE_5M
+        + w1 * p_in * CACHE_WRITE_1H
         + read * p_read
         + out * p_out
     ) / 1e6

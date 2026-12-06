@@ -1293,6 +1293,217 @@ consumer of the records.
 **Exit codes.** 0 when every host succeeded; 1 when any failed (the last
 stderr line names them); 2 on a usage or hosts-file error, with nothing run.
 
+## Quota cost model
+
+Three scripts turn the usage records and claude-usage-mqtt's poll log into
+a **cost model**: for each LLM model and token category, how much percent
+of a seat's quota a million tokens use. They run on the machine that holds
+the gathered records and the poll log, one after another:
+
+```
+scripts/usage_collect.py --since 2026-11-29T14:48Z   # the records, as above
+scripts/quota_dataset.py                             # → quota-observations.jsonl
+scripts/quota_fit.py                                 # → cost-model.json, fit-report.txt
+```
+
+All three outputs go to `$XDG_STATE_HOME/ccc-agentgen/` (else
+`~/.local/state/ccc-agentgen/`). Each step reads the file the one before
+wrote, so any step can be inspected and re-run alone. Every time in every
+file is RFC 3339 UTC.
+
+**Quota readings.** `scripts/quota_readings.py [--polls DIR] [--since ISO]
+[--until ISO]` reads the daemon's poll log (by default
+`$XDG_STATE_HOME/claude-usage-mqtt/polls`, else
+`~/.local/state/claude-usage-mqtt/polls`) and prints one reading per line:
+profile, window key (`five_hour`, `seven_day`, a model-scoped key such as
+`7-day_opus`), time, value in percent, `precise` and `resets_at`. The value
+is the one-decimal figure from the poll's `body` where it has one and it
+agrees with the documented whole-number `utilization`; otherwise the
+documented value. A whole number is the ceiling of the true value and is
+marked `precise` false. `body` is not part of the daemon's contract: when it
+changes shape, readings fall back to the documented value and fewer of them
+are precise. Its counts, on stderr, include unparseable lines (`bad_lines`),
+`ok` polls without a profile, time or `windows` list (`malformed_polls`) and
+`windows[]` elements without a key or numeric value (`malformed_windows`); a
+change in the daemon's record shape shows there. `quota_dataset.py` reads
+the log through it; run it alone to look at the readings.
+
+**Quota dataset.**
+
+```
+scripts/quota_dataset.py [--records DIR] [--polls DIR] [--out FILE]
+                         [--since ISO] [--until ISO]
+```
+
+`--records` defaults to the collector's output directory; `--out -` writes
+to stdout. The period runs from the latest host `since` to the earliest
+host `collected` less ten minutes (and the hosts' `until`, and the flags):
+readings past what was collected would pair quota rise with missing calls.
+The dataset is as complete as the hosts file: a machine that is not in it
+is consumption the dataset cannot see.
+
+Each call is attributed to a profile by time, from the `ccc` and `brenn`
+spans of its session that contain it; a session with only `session-owner`
+lines takes the profile of its account, mapped from the sessions where both
+are known. A call that cannot be attributed is counted by reason
+(`ambiguous`, `no_profile`, `outside_spans`, `unknown_account`, `no_span`)
+in the header and left out.
+
+Per profile and window, each pair of consecutive readings is one
+observation, with the tokens of every call of that profile between them,
+on any host, per LLM model and category:
+
+```json
+{"kind": "observation", "profile": "alpha", "window": "seven_day",
+ "from": "…", "until": "…",
+ "value_from": 41.2, "value_until": 41.6, "delta": 0.4,
+ "precise": true, "flag": null, "calls": 37,
+ "tokens": {"claude-opus-5-5": {"input": 74, "cache_write_5m": 120000, "cache_write_1h": 0, "cache_read": 3900000, "output": 26000}}}
+```
+
+`precise` is true when both readings are. `flag` is the first that applies:
+`reset` (the window's `resets_at` moved by more than a minute), `saturated`
+(a reading of 100 or more: the rise is cut off at the limit), `decrease`
+(any other fall, which is the switch from whole-number to one-decimal
+readings), else null. Every interval is kept; the fit chooses. The first
+line is a `dataset` header: the period, each host's collection time and
+calls, the readings' counts, the account map, and the attribution counts
+per profile and per reason; a summary of it goes to stderr. A profile with
+calls and no readings (an API-key account) is listed with `readings` false
+and has no observations.
+
+**Profiles file.** What the fit knows about each profile, TOML, by default
+`$XDG_CONFIG_HOME/ccc-agentgen/usage-profiles.toml` (else under
+`~/.config`):
+
+```toml
+[tiers]              # quota size, relative to any one of them
+premium = 1.0
+standard = 0.2
+
+[profiles.alpha]
+tier = "premium"
+train = true
+
+[profiles.beta]
+tier = "standard"
+train = false        # the default
+```
+
+Every profile names a tier the file defines. The fit trains on the
+`train = true` profiles, which must share one tier; the cost model's
+percent is a percent of that tier's quota. A `train = false` profile is
+evaluated against the model, scaled by the ratio of the tiers (a
+`standard` seat above at five times the cost). A profile in the dataset
+that the file does not name is listed in the report and not used. An
+unknown key, a missing file, no training profile or training profiles of
+several tiers is an error before anything is fitted.
+
+**Fit.**
+
+```
+scripts/quota_fit.py [--observations FILE] [--profiles FILE] [--model-out FILE]
+                     [--report-out FILE] [--window KEY ...] [--bin-minutes N]
+                     [--min-share F] [--bootstrap N] [--seed N]
+```
+
+Per window (`--window`, default `seven_day`) and profile, the observations
+with no flag and both readings precise are usable. Consecutive usable ones
+are merged into bins of at least `--bin-minutes` (default 60): a reading
+is known to 0.1 point, about the rise of one eight-minute interval, so
+single intervals are too noisy to fit. A column, one per (LLM model,
+category), is fitted when its share of the training bins' API list-price
+cost is at least `--min-share` (default 0.005); list price serves only to
+put the categories on one scale. The model is a least-squares fit of each
+bin's rise on its tokens in the fitted columns, with no intercept and no
+negative coefficient. `--bootstrap N` (default 200, seeded by `--seed`)
+refits on resampled bins for 5th–95th percentile intervals; `0` skips it.
+A resample whose fit does not converge is left out of the intervals and
+counted in the report. Calls of every `speed` are fitted as one model.
+
+**Where the outputs go.** The cost model goes to `--model-out`, by default
+`cost-model.json` in the state directory; `-` writes none. The report goes
+to `--report-out` (`-` for stdout), by default `fit-report.txt` beside the
+cost model, or stdout when `--model-out` is `-`. A plain `quota_fit.py`
+therefore leaves the pair side by side, and a trial run with
+`--model-out -` never replaces the report that describes the cost model in
+place. Both files are written in full to temporary files once every
+window has been fitted, then renamed into place, the report first; they
+carry the same `created` time. If a rename fails, the error names the file
+and says whether the report was already replaced.
+
+**Reading the report.** Its first lines are `created`, the options, the
+cost model's path and the training tier. Then per window:
+
+- per profile, the observations usable and left out by reason (`reset`,
+  `saturated`, `decrease`, whole-number), the bins and the rise in them;
+- the unfitted columns, with their tokens and share of list-price cost;
+- for the model and two reference fits: parameters, root-mean-square
+  residual in percent points, R², and each training profile's observed
+  against predicted total rise. The reference fits are `per-model`, one
+  constant per LLM model, and `proportional`, one constant overall, both in
+  percent per dollar of list price, on the same bins and columns. They
+  answer whether quota is simply API price, and they never reach the cost
+  model;
+- the bootstrap's resamples and how many of them did not converge;
+- the model's coefficients in percent per million tokens, with their
+  interval, and each divided by its list price: percent per dollar, the
+  reference fits' unit. A model whose categories all show about the same
+  figure is priced like the API; a category that stands apart is where it
+  is not. An interval reaching zero marks a category the data cannot tell
+  apart from another of the same model;
+- bins with a rise and no logged tokens: consumption the logs do not hold
+  (claude.ai, another machine);
+- each `train = false` profile: the model applied to its bins, scaled by
+  tier, with observed and predicted rise and the residual, and its tokens
+  the cost model cannot cost (unfitted columns, models with no entry) with
+  their share of list-price cost, so that the residual is not read as
+  unlogged consumption when it is uncosted tokens.
+
+**Cost model.**
+
+```json
+{"kind": "cost-model", "format": 1, "created": "…",
+ "windows": {
+  "seven_day": {
+   "unit": "percent", "tier": "premium", "per_tokens": 1000000,
+   "models": {
+    "claude-opus-5-5": {"input": null, "cache_write_5m": 0.012, "cache_write_1h": 0.0,
+                        "cache_read": 0.0004, "output": 0.05}},
+   "fit": {"from": "…", "until": "…", "profiles": ["alpha"], "bins": 96,
+           "bin_minutes": 60, "rmse": 0.21, "r2": 0.83,
+           "intervals": {"claude-opus-5-5": {"cache_read": [0.0002, 0.0006]}}}}}}
+```
+
+The cost of a call in a window is, over the five categories, its tokens
+times its model's coefficient divided by `per_tokens`, in `unit` of a
+`tier` seat's quota for that window. Models are matched by the call
+record's exact `model`. A `null` coefficient, or a model with no entry,
+means not fitted: those tokens cost nothing in the sum and are to be
+reported as uncosted. `intervals` is present when the bootstrap ran and
+at least one resample converged.
+
+**Limits.**
+
+- Consumption no session log holds (claude.ai, a machine outside the hosts
+  file, requests never answered) shows as rise without tokens. The report
+  counts bins where it is unmistakable; inside a busy bin it inflates the
+  coefficients.
+- Within a model, cache reads, cache writes and output rise together; the
+  fit may put weight on one and none on another. The intervals show where.
+- Whole-number readings (before the daemon logged one decimal), readings
+  at 100 and resets are left out of the fit and kept in the dataset.
+- A category with too few tokens to estimate, and a model without a list
+  price, have no coefficient.
+
+**Exit codes.** `quota_readings.py`: 1 when the poll directory is missing
+or empty. `quota_dataset.py`: 1 on an unreadable or inconsistent input
+(another manifest format, a missing host file, a bad record line, an empty
+period, no quota reading in the period), with nothing written. `quota_fit.py`: 1 on an unreadable observations file or a window
+that cannot be fitted (including a model or reference fit that does not
+converge), with neither output written, or when an output cannot be
+written; 2 on a profiles-file error. All three: 2 on a usage error.
+
 ## Development
 
 For working on the templates, variants and the tool itself.
