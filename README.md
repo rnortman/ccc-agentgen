@@ -1199,8 +1199,8 @@ gaps of 5 to 60 minutes between requests is better on `5m`.
 ## Usage records across hosts
 
 `scripts/usage_collect.py` gathers, from every machine you run Claude Code
-on, one record per API call and the record of which account each session
-ran under. It runs `scripts/usage_extract.py` on each host and leaves the
+on, one record per API call, the record of which account each session
+ran under, and one record per finished ccc run. It runs `scripts/usage_extract.py` on each host and leaves the
 results on the machine you ran it on.
 
 **Hosts file.** TOML, by default
@@ -1228,7 +1228,8 @@ python = "python3"                # optional, ssh hosts only; this is the defaul
 
 - `roots` (required): the session-log directories, each holding one
   directory per project.
-- `ccc_audit`: ccc's audit directory, for which profile each ccc run used.
+- `ccc_audit`: ccc's audit directory, for which profile each ccc run used,
+  and the source of the run records.
 - `brenn_bin` and `brenn_db`, together: brenn's executable and store, for
   the profile spans `brenn cc-profile-export` reports.
 - Paths are expanded (`~`) on the host they name.
@@ -1268,7 +1269,8 @@ read-only; it writes only to its stdout and stderr.
   `since`/`until` of that run, and its counts (records, files read, files
   deleted between listing and reading, lines that could not be parsed, requests never answered (over the whole of
   each file read, not only the window), records dropped and
-  why).
+  why). `runs` is the number of run records, or `null` for a host
+  collected without `ccc_audit`.
 
 A host removed from the hosts file keeps its `<label>.jsonl` and manifest
 entry until you delete them.
@@ -1290,9 +1292,24 @@ entry until you delete them.
   `brenn` (`profile`, `from`, `until`, `origin`, `app`) or `session-owner`
   (the session log's own `accountUuid` in `account`, with no profile or
   times).
+- `"kind":"run"`, one per `end` record in ccc's audit log that carries
+  usage and whose time is in the window: `inv` (the invocation id),
+  `trace`, `ts` (the `end` record's time), `session`, `agent`, `variant`
+  (from the trace's `agents_config` in `traces.jsonl`; `(unindexed)` for a
+  trace with no line there, `(none)` for a line without one), and from the
+  run's last `spawn`: `profile` (or `null`), `harness`, `cwd` (or `null`);
+  and `usage`, one object per LLM model with `model`, the token counts
+  `input`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `output`, and
+  `cost_usd` (Claude Code's own figure, `null` where there is none, as for
+  Codex). An `end` record without usage (a launch, an early failure) gives
+  no record. No prompt, message or error text is in a run record.
 
 Times are RFC 3339 UTC. Which profile a call counts against is left to the
 consumer of the records.
+
+The record format is version 2 (the trailer's and manifest's `format`). A
+directory gathered under another version is refused by the collector and
+by every reader with a message saying so: remove it and collect again.
 
 **Exit codes.** 0 when every host succeeded; 1 when any failed (the last
 stderr line names them); 2 on a usage or hosts-file error, with nothing run.
@@ -1305,6 +1322,8 @@ records of several hosts instead of this machine's session logs:
 ```
 scripts/agent_usage.py --hosts [FILE] [--host LABEL ...] [--by host,agent,model] …
 scripts/agent_usage.py --records [DIR] [--host LABEL ...] …
+scripts/agent_usage.py --source ccc (--hosts [FILE] | --records [DIR]) [--by-variant]
+                       [--by host,agent,variant,profile,harness,model] …
 scripts/cache_ttl_model.py --hosts [FILE] [--by host,agent,model] …
 scripts/cache_ttl_model.py --records [DIR] …
 ```
@@ -1330,10 +1349,26 @@ Everything else — `--since`, `--until`, `--project`, `--cost-model`, `--csv`
 and the rest — works as on local logs. Without `--hosts` or `--records`
 both scripts read this machine's logs as before.
 
-`agent_usage.py --source ccc` and `--by-variant` report the local machine
-only: they read this machine's ccc audit log, and are a usage error with
-`--hosts` or `--records`. The usage records hold no per-run tokens from
-ccc's audit log.
+**ccc runs across hosts.** `agent_usage.py --source ccc` with `--hosts` or
+`--records` reports from the run records instead of this machine's audit
+log: `--by` takes `host,agent,variant,profile,harness,model` (and `class`,
+`pool`), and `--by-variant` works as locally. A run is in the records when
+its `end` time is in the collection's window. A run found on two hosts
+(same invocation id, as a copied audit directory leaves it) is counted
+once, under the first host: the hosts file's order for a pull, label order
+for `--records`. `--audit-dir` reads this machine's audit log and is a
+usage error with either. On stderr, the coverage line says `runs from`
+rather than `calls from`; a host collected without `ccc_audit` gets
+`[<label>] was collected without a ccc audit directory: no runs`, so a
+host without ccc does not read as one that ran nothing; and the runs the
+records leave out because their `end` record has no usable time or
+token count are counted. The note on responses with no time or id does
+not print.
+
+What `--source ccc` leaves out, locally as across hosts: when ccc switches
+profile inside one run because of a usage limit, the row is the profile it
+switched to, and the tokens spent before the switch are not in this
+report; the transcripts source counts them.
 
 **A failed host fails the report.** If any host of a `--hosts` pull fails,
 the script exits 1 with no table, and the last stderr line names the failed
@@ -1357,8 +1392,8 @@ would read as the whole picture.
 **Exit codes.** 0 with a report; 1 when a host of a pull failed, or the
 records cannot be used (no or a bad manifest, a missing host file, a bad
 record line, a `--host` the manifest lacks), with no table; 2 on a usage
-error (`--hosts` with `--records`; `--root` with either; `--host` or
-`--by host` with neither) or a hosts-file error, including a `--host` the
+error (`--hosts` with `--records`; `--root` or `--audit-dir` with either;
+`--host` or `--by host` with neither) or a hosts-file error, including a `--host` the
 hosts file lacks, with nothing run.
 
 **How records differ from local logs.** For the same logs, the two inputs

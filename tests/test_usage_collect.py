@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ sys.path.insert(0, str(SCRIPTS))
 uc = importlib.import_module("usage_collect")
 
 MODEL = "claude-opus-5"
-TRAILER = {"kind": "end", "format": 1, "calls": 1, "spans": 0, "files": 1, "vanished": 0,
+TRAILER = {"kind": "end", "format": 2, "calls": 1, "spans": 0, "runs": None, "files": 1, "vanished": 0,
            "bad_lines": 0, "unanswered": 0, "dropped": {}}
 
 
@@ -108,6 +109,31 @@ python = "python3.14"
     assert str(Path.home()) not in argv[-1]
 
 
+def test_bundle_runs_for_real_with_a_ccc_audit_dir(tmp_path, tree, capsys):
+    audit = tmp_path / "audit"
+    write_jsonl(audit / "trace-1.jsonl", [
+        {"t": "spawn", "ts": "2026-12-01T10:00:00.000Z", "inv": "i1", "harness": "claude",
+         "model": MODEL, "profile": "team01", "auth": "config-dir", "session": "s1"},
+        {"t": "end", "ts": "2026-12-01T10:05:00.000Z", "inv": "i1", "session": "s1",
+         "native": {"modelUsage": {MODEL: {"inputTokens": 1, "outputTokens": 2,
+                                           "cacheCreationInputTokens": 3,
+                                           "cacheCreationEphemeral5mInputTokens": 1,
+                                           "cacheCreationEphemeral1hInputTokens": 2}}}},
+    ])
+    write_jsonl(audit / "traces.jsonl", [{"trace": "trace-1", "agents_config": "/r/configs/full/a.toml"}])
+    hosts = hosts_file(tmp_path, f'[hosts.here]\nroots = ["{tree}"]\nccc_audit = "{audit}"\n')
+    out = tmp_path / "out"
+    code = uc.main(["--hosts", str(hosts), "--out", str(out), "--since", "2026-12-01"])
+    err = capsys.readouterr().err
+    assert code == 0, err
+    recs = [json.loads(x) for x in (out / "here.jsonl").read_text().splitlines()]
+    runs = [r for r in recs if r["kind"] == "run"]
+    assert [(r["variant"], r["host"], r["usage"][0]["cache_write_1h"]) for r in runs] == [
+        ("full/a", "here", 2)]
+    assert json.loads((out / "manifest.json").read_text())["hosts"]["here"]["counts"]["runs"] == 1
+    assert "[here] 1 calls, 2 spans, 1 runs, 1 files" in err
+
+
 def test_bundle_holds_both_sources():
     bundle = uc.build_bundle().decode()
     assert repr((SCRIPTS / "session_log.py").read_text()) in bundle
@@ -125,7 +151,7 @@ def test_success_writes_records_and_manifest(tmp_path, capsys):
         {"kind": "span", "source": "ccc", "session": "s", "host": "a"},
     ]
     manifest = json.loads((out / "manifest.json").read_text())
-    assert manifest["format"] == 1
+    assert manifest["format"] == 2
     entry = manifest["hosts"]["a"]
     assert entry["since"] == "2026-12-01T00:00:00.000Z" and entry["until"] is None
     assert entry["counts"] == {k: v for k, v in TRAILER.items() if k not in ("kind", "format")}
@@ -134,10 +160,44 @@ def test_success_writes_records_and_manifest(tmp_path, capsys):
     assert "[a] hello from the extractor" in capsys.readouterr().err
 
 
+def test_run_records_are_stamped_and_counted(tmp_path, capsys):
+    hosts = hosts_file(tmp_path, '[hosts.a]\nroots = ["/r"]\nccc_audit = "/audit"\n')
+    out = tmp_path / "out"
+    run = {"kind": "run", "inv": "i1", "usage": []}
+    runner = FakeRunner({"a": (0, [run, {**TRAILER, "calls": 0, "runs": 1}])})
+    assert uc.main(["--hosts", str(hosts), "--out", str(out)], runner) == 0
+    assert [json.loads(x) for x in (out / "a.jsonl").read_text().splitlines()] == [{**run, "host": "a"}]
+    assert json.loads((out / "manifest.json").read_text())["hosts"]["a"]["counts"]["runs"] == 1
+    assert re.search(r"^\[a\] 0 calls, 0 spans, 1 runs, 1 files, [0-9.]+s$",
+                     capsys.readouterr().err, re.M)
+
+
+def test_summary_line_leaves_out_runs_when_null(tmp_path, capsys):
+    hosts = hosts_file(tmp_path, '[hosts.a]\nroots = ["/r"]\n')
+    runner = FakeRunner({"a": (0, [TRAILER])})
+    assert uc.main(["--hosts", str(hosts), "--out", str(tmp_path / "out")], runner) == 0
+    assert re.search(r"^\[a\] 1 calls, 0 spans, 1 files, [0-9.]+s$", capsys.readouterr().err, re.M)
+
+
+@pytest.mark.parametrize("manifest", [{"format": 1, "hosts": {}}, {"format": 3}])
+def test_manifest_of_another_format_says_to_collect_again(tmp_path, capsys, manifest):
+    hosts = hosts_file(tmp_path, '[hosts.a]\nroots = ["/r"]\n')
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "manifest.json").write_text(json.dumps(manifest))
+    runner = FakeRunner()
+    assert uc.main(["--hosts", str(hosts), "--out", str(out)], runner) == 2
+    assert capsys.readouterr().err == (
+        f"usage_collect.py: {out / 'manifest.json'} is format {manifest['format']}; "
+        f"this collector writes format 2: remove {out} and collect again\n")
+    assert runner.calls == []
+    assert json.loads((out / "manifest.json").read_text()) == manifest
+
+
 @pytest.mark.parametrize("answer", [
     (1, [{"kind": "call", "message_id": "new"}]),
     (0, [{"kind": "call", "message_id": "new"}]),
-    (0, [{"kind": "call", "message_id": "new"}, {**TRAILER, "format": 2}]),
+    (0, [{"kind": "call", "message_id": "new"}, {**TRAILER, "format": 1}]),
     (0, [{"kind": "call", "message_id": "new"}, '{"kind":"end","form']),
     (0, ["not json\n", TRAILER]),
     (0, []),
@@ -164,7 +224,7 @@ def test_failed_host_keeps_previous_file(tmp_path, capsys, answer):
 
 @pytest.mark.parametrize("answer, reason", [
     ([{"kind": "call", "message_id": "new"}], "the stream has no trailer"),
-    ([{**TRAILER, "format": 2}], "the stream's trailer is format 2, expected 1"),
+    ([{**TRAILER, "format": 1}], "the stream's trailer is format 1, expected 2"),
     ([TRAILER, {"kind": "call", "message_id": "after"}], "the stream has no trailer"),
     (["[1]\n", TRAILER], "a record is not a JSON object"),
 ], ids=["no-trailer", "other-format", "record-after-trailer", "non-object"])
@@ -265,9 +325,9 @@ def test_corrupt_manifest_exits_2_and_runs_nothing(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("manifest", [
-    {"format": 2, "hosts": {}},
-    {"format": 1},
-    {"format": 1, "hosts": []},
+    {"format": 2},
+    {"format": 2, "hosts": []},
+    {"format": "1", "hosts": {}},
     [],
 ])
 def test_manifest_of_another_shape_exits_2_and_runs_nothing(tmp_path, capsys, manifest):

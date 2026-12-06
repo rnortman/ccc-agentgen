@@ -57,7 +57,7 @@ def write_jsonl(path: Path, lines: list) -> None:
 def setup(tmp_path: Path, hosts: dict[str, list], polls: list, *, collected=t("23:00"),
           since: dict[str, str | None] | None = None, until: dict[str, str | None] | None = None):
     rec = tmp_path / "records"
-    manifest = {"format": 1, "hosts": {}}
+    manifest = {"format": 2, "hosts": {}}
     for label, lines in hosts.items():
         write_jsonl(rec / f"{label}.jsonl", [dict(x, host=label) for x in lines])
         manifest["hosts"][label] = {"collected": collected if isinstance(collected, str) else collected[label],
@@ -100,6 +100,24 @@ def test_attribution_by_spans(tmp_path):
     assert attr(header) == {"alpha": 3, "beta": 3}
     assert unattr(header) == {"outside_spans": 1, "ambiguous": 1, "no_profile": 1, "no_span": 1}
     assert header["unattributed"]["no_span"]["tokens"] == 116
+
+
+def test_run_records_are_skipped(tmp_path):
+    lines = [span("s1", "alpha", "09:00", "11:00"), call("s1", "10:00")]
+    run = {"kind": "run", "inv": "i1", "ts": t("10:00"), "usage": []}
+    polls = [poll("alpha", "08:00", S(1)), poll("alpha", "12:30", S(2))]
+    plain, plain_obs = build(tmp_path / "plain", {"h1": lines}, polls)
+    with_runs, runs_obs = build(tmp_path / "runs", {"h1": [run, *lines, dict(run, session=None)]}, polls)
+    assert (with_runs, runs_obs) == (plain, plain_obs)
+
+
+def test_manifest_of_another_format_says_to_collect_again(tmp_path):
+    rec, pd = setup(tmp_path, {"h1": [call("s1", "10:00")]}, [poll("alpha", "08:00", S(1))])
+    (rec / "manifest.json").write_text('{"format": 1, "hosts": {}}')
+    with pytest.raises(qd.DatasetError) as e:
+        qd.build(rec, pd, None, None)
+    assert str(e.value) == (f"{rec / 'manifest.json'} is format 1; this reader reads format 2: "
+                            f"remove {rec} and collect again with usage_collect.py")
 
 
 def test_call_at_shared_endpoint_belongs_to_the_later_span(tmp_path):
@@ -272,8 +290,8 @@ def test_header_counts_profile_with_calls_and_no_readings(tmp_path):
     (lambda rec: (rec / "h1.jsonl").write_text('{"kind":"call"\n'), "not JSON"),
     (lambda rec: (rec / "h1.jsonl").write_text('{"kind":"call","session":"s","ts":"x","model":"m"}\n'),
      "not a time"),
-    (lambda rec: (rec / "manifest.json").write_text('{"format": 1, "hosts": {}}'), "names no host"),
-    (lambda rec: (rec / "manifest.json").write_text('{"format": 1, "hosts": {"h1": 3}}'), "not an object"),
+    (lambda rec: (rec / "manifest.json").write_text('{"format": 2, "hosts": {}}'), "names no host"),
+    (lambda rec: (rec / "manifest.json").write_text('{"format": 2, "hosts": {"h1": 3}}'), "not an object"),
     (lambda rec: write_jsonl(rec / "h1.jsonl", [dict(call("s1", "10:00"), output=-1)]), "not a token count"),
     (lambda rec: write_jsonl(rec / "h1.jsonl", [dict(call("s1", "10:00"), output=True)]), "not a token count"),
     (lambda rec: write_jsonl(rec / "h1.jsonl", [{k: v for k, v in call("s1", "10:00").items() if k != "model"}]),

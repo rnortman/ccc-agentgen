@@ -55,8 +55,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from quota_readings import ReadError, Reading, default_polls_dir, read_polls  # noqa: E402
 from session_log import format_ts, parse_utc, parse_when  # noqa: E402
-from usage_collect import _xdg, default_out_dir, write_atomic  # noqa: E402
-from usage_extract import FORMAT as RECORD_FORMAT  # noqa: E402
+from usage_collect import _xdg, default_out_dir, manifest_problem, write_atomic  # noqa: E402
 
 FORMAT = 1  # this file's version, carried in its header
 CATEGORIES = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")
@@ -125,8 +124,8 @@ def read_manifest(records: Path) -> dict[str, dict]:
         raise DatasetError(f"no manifest: {path}") from None
     except (OSError, ValueError) as e:
         raise DatasetError(f"cannot read manifest {path}: {e}") from None
-    if not (isinstance(m, dict) and m.get("format") == RECORD_FORMAT and isinstance(m.get("hosts"), dict)):
-        raise DatasetError(f"{path} is not a format {RECORD_FORMAT} manifest")
+    if (problem := manifest_problem(m, path, reader=True)) is not None:
+        raise DatasetError(problem)
     if not m["hosts"]:
         raise DatasetError(f"{path} names no host")
     hosts = {}
@@ -168,6 +167,8 @@ def read_records(records: Path) -> Gathered:
                     rec = json.loads(raw)
                 except ValueError:
                     raise DatasetError(f"{where}: not JSON") from None
+                if isinstance(rec, dict) and rec.get("kind") == "run":
+                    continue
                 if not isinstance(rec, dict) or not isinstance(rec.get("session"), str):
                     raise DatasetError(f"{where}: not a record with a session")
                 key = (label, rec["session"])
