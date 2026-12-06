@@ -36,12 +36,22 @@ Model class and subscription pool:
   gives the row's share of its pool's cost beside `share`, its share of the
   total. `--classes` prints a class and pool summary after the main table.
 
+Several hosts: `--hosts [FILE]` runs usage_collect.py's collector on the
+hosts of its hosts file into a temporary directory and reports from those
+records; `--records [DIR]` reports from records it gathered earlier;
+`--host LABEL` narrows either. `--by` then also accepts `host`; the default
+grouping sums the hosts. A failed host, or records that cannot be used, is
+exit 1 with no table; a bad hosts file is exit 2. `--source ccc` reads this
+machine's ccc audit log only and does not take them.
+
 Usage:
   scripts/agent_usage.py [--since 2026-11-01] [--until 2026-11-27]
                          [--project SUBSTR] [--source ccc [--by-variant]]
                          [--by agent,model|class|pool] [--no-model]
                          [--classes] [--csv] [--root DIR ...]
                          [--cost-model [FILE] [--window KEY]]
+  scripts/agent_usage.py (--hosts [FILE] | --records [DIR]) [--host LABEL ...]
+                         [--by host,agent,model|class|pool] [other options]
 """
 
 from __future__ import annotations
@@ -58,6 +68,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cost_model import DEFAULT_WINDOW, CostModelError, CostWindow, category_tokens, default_path, load  # noqa: E402
+import usage_collect  # noqa: E402
+import usage_records  # noqa: E402
 from session_log import (  # noqa: E402
     Request,
     SessionFile,
@@ -212,15 +224,83 @@ def parse_date(s: str) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+@dataclass(slots=True)
+class _Kept:
+    """What a counted copy of a response adds to its tally."""
+
+    where: tuple[str, ...]
+    session: str
+    model: str
+    input: int
+    output: int
+    cache_read: int
+    cache_write_5m: int
+    cache_write_1h: int
+    cost: float | None
+    paired: bool  # the request has a request line (`start`)
+
+    @classmethod
+    def of(cls, where: tuple[str, ...], session: str, req: Request) -> "_Kept":
+        return cls(where, session, req.model, req.input, req.output, req.cache_read,
+                   req.cache_write_5m, req.cache_write_1h, request_cost(req.model, req.usage),
+                   req.start is not None)
+
+
 class Scanner:
+    """Tallies of the responses scanned, each counted once.
+
+    A response logged more than once (a resumed or forked session copies
+    earlier responses into its own file, and a host's records may repeat
+    another's) is counted as the first in-window copy scanned, unless that
+    copy has no request line (`start`) and a later one has: then the first
+    such later copy. Responses with no message id are all counted.
+
+    `tallies` is keyed (agent, model) for session files and (host, agent,
+    model) for usage records.
+    """
+
     def __init__(self, since: datetime | None, until: datetime | None) -> None:
         self.since = since
         self.until = until
-        # (agent, model) -> Tally
-        self.tallies: dict[tuple[str, str], Tally] = defaultdict(Tally)
-        self.seen: set[tuple[str, str]] = set()
-        self.unpriced_models: dict[str, int] = defaultdict(int)
         self.bad_lines = 0
+        self._kept: list[_Kept] = []
+        self._index: dict[tuple[str, str], int] = {}  # key -> position in _kept
+        self._unkeyed: set[tuple[str, str]] = set()  # in-window keys with no message id
+        self._built: tuple[dict[tuple[str, ...], Tally], dict[str, int]] | None = None
+
+    @property
+    def seen(self) -> set[tuple[str, str]]:
+        """The (message id, request id) keys of the in-window responses scanned."""
+        return set(self._index) | self._unkeyed
+
+    @property
+    def tallies(self) -> dict[tuple[str, ...], Tally]:
+        return self._build()[0]
+
+    @property
+    def unpriced_models(self) -> dict[str, int]:
+        return self._build()[1]
+
+    def _build(self) -> tuple[dict[tuple[str, ...], Tally], dict[str, int]]:
+        if self._built is None:
+            tallies: dict[tuple[str, ...], Tally] = defaultdict(Tally)
+            unpriced: dict[str, int] = defaultdict(int)
+            for k in self._kept:
+                t = tallies[(*k.where, k.model)]
+                t.requests += 1
+                t.sessions.add(k.session)
+                t.input += k.input
+                t.output += k.output
+                t.cache_read += k.cache_read
+                t.cache_write_5m += k.cache_write_5m
+                t.cache_write_1h += k.cache_write_1h
+                if k.cost is None:
+                    t.unpriced_requests += 1
+                    unpriced[k.model] += 1
+                else:
+                    t.cost += k.cost
+            self._built = (dict(tallies), dict(unpriced))
+        return self._built
 
     def scan_session_file(self, path: Path) -> None:
         """A top-level session: attribute by its agent-setting line."""
@@ -244,30 +324,35 @@ class Scanner:
             return False
         return True
 
+    def scan_calls(self, calls, project_filter: str | None) -> None:
+        """Usage records' calls (usage_records.Call), tallied by host, agent and model."""
+        for call in calls:
+            if project_filter and project_filter not in call.project:
+                continue
+            self._keep((call.host, call.agent), call.session, call.request)
+
     def _record(self, agent: str, session: str, requests: list[Request]) -> None:
+        where = (agent,)
         for req in requests:
-            if not self._in_window(req):
-                continue
-            # Resumed or forked sessions copy earlier responses into their own
-            # file: count each response once, in the first file read.
-            key = req.key
-            if key[0] and key in self.seen:
-                continue
-            self.seen.add(key)
-            t = self.tallies[(agent, req.model)]
-            t.requests += 1
-            t.sessions.add(session)
-            t.input += req.input
-            t.output += req.output
-            t.cache_read += req.cache_read
-            t.cache_write_5m += req.cache_write_5m
-            t.cache_write_1h += req.cache_write_1h
-            cost = request_cost(req.model, req.usage)
-            if cost is None:
-                t.unpriced_requests += 1
-                self.unpriced_models[req.model] += 1
-            else:
-                t.cost += cost
+            self._keep(where, session, req)
+
+    def _keep(self, where: tuple[str, ...], session: str, req: Request) -> None:
+        if not self._in_window(req):
+            return
+        key = req.key
+        if not key[0]:
+            self._unkeyed.add(key)
+            self._kept.append(_Kept.of(where, session, req))
+        elif key not in self._index:
+            self._index[key] = len(self._kept)
+            self._kept.append(_Kept.of(where, session, req))
+        else:
+            i = self._index[key]
+            if self._kept[i].paired or req.start is None:
+                return
+            # The kept copy keeps its place, so tallies sum in the order copies were first seen.
+            self._kept[i] = _Kept.of(where, session, req)
+        self._built = None
 
 
 def scan(roots: list[Path], project_filter, since, until) -> Scanner:
@@ -537,24 +622,27 @@ def print_uncosted(uncosted: dict[tuple[str, str], int], cw: CostWindow) -> None
                   file=sys.stderr)
 
 
-# The fields each source's raw tallies are keyed by.
+# The fields each source's raw tallies are keyed by; "records" is session logs
+# read through usage records (--hosts, --records).
 FIELDS = {
     "transcripts": ["agent", "model"],
     "ccc": ["agent", "variant", "profile", "harness", "model"],
+    "records": ["host", "agent", "model"],
 }
 # Grouping dimensions: the raw fields plus those derived from the model.
 DIMS = {source: fields + ["class", "pool"] for source, fields in FIELDS.items()}
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+def main(argv: list[str] | None = None, runner: usage_collect.Runner = usage_collect.run_process) -> int:
+    prog = "agent_usage.py"
+    ap = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", choices=["transcripts", "ccc"], default="transcripts",
                     help="transcripts: Claude Code session logs (default); "
                          "ccc: ccc's audit log (adds variant, profile, Codex)")
     ap.add_argument("--by", default="agent,model",
                     help="comma-separated grouping: agent,model (transcripts); "
-                         "agent,variant,profile,harness,model (ccc); class and pool "
-                         "(either source). Default: agent,model")
+                         "agent,variant,profile,harness,model (ccc); host with --hosts or "
+                         "--records; class and pool (either source). Default: agent,model")
     ap.add_argument("--classes", action="store_true",
                     help="after the main table, print cost by model class (share of total "
                          "and of its pool) and by pool (fable vs non-fable)")
@@ -575,6 +663,7 @@ def main(argv: list[str] | None = None) -> int:
                          f"(default file {default_path()})")
     ap.add_argument("--window", metavar="KEY",
                     help=f"--cost-model only: the cost model's quota window (default {DEFAULT_WINDOW})")
+    usage_records.add_arguments(ap)
     args = ap.parse_args(argv)
 
     by = [d.strip() for d in args.by.split(",") if d.strip()]
@@ -583,9 +672,15 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("--by-variant needs --source ccc: session logs do not record the variant")
         if "variant" not in by:
             by.insert(by.index("agent") + 1 if "agent" in by else 0, "variant")
+    multi = usage_records.from_hosts(args)
+    # TODO(agent-usage-ccc-source-is-local-only): --source ccc reads only this machine's ccc audit log.
+    if args.source == "ccc" and multi:
+        ap.error("--source ccc reads this machine's ccc audit log only: not available with --hosts or --records")
+    usage_records.check_arguments(ap, args)
+    source = "records" if multi else args.source
     if args.no_model and "model" in by:
         by.remove("model")
-    bad = [d for d in by if d not in DIMS[args.source]]
+    bad = [d for d in by if d not in DIMS[source]]
     if bad:
         ap.error(f"--by {','.join(bad)} not available for --source {args.source}")
     if args.classes and args.csv:
@@ -598,17 +693,29 @@ def main(argv: list[str] | None = None) -> int:
         try:
             cw = load(args.cost_model, args.window or DEFAULT_WINDOW)
         except CostModelError as e:
-            print(f"agent_usage.py: {e}", file=sys.stderr)
+            print(f"{prog}: {e}", file=sys.stderr)
             return 1
 
     if args.source == "ccc":
         base, unpriced = scan_ccc(args.audit_dir, args.since, args.until, args.project)
         bad_lines = 0
     else:
-        roots = args.root or [Path.home() / ".claude" / "projects"]
-        sc = scan(roots, args.project, args.since, args.until)
-        base, unpriced, bad_lines = sc.tallies, sc.unpriced_models, sc.bad_lines
-    fields = FIELDS[args.source]
+        try:
+            with usage_records.open_input(args, args.since, args.until, prog, runner) as records:
+                if records is None:
+                    roots = args.root or [Path.home() / ".claude" / "projects"]
+                    sc = scan(roots, args.project, args.since, args.until)
+                else:
+                    sc = Scanner(args.since, args.until)
+                    sc.scan_calls(records.calls(), args.project)
+                base, unpriced, bad_lines = sc.tallies, sc.unpriced_models, sc.bad_lines
+        except usage_collect.UsageError as e:
+            print(f"{prog}: {e}", file=sys.stderr)
+            return 2
+        except usage_records.RecordsError as e:
+            print(f"{prog}: {e}", file=sys.stderr)
+            return 1
+    fields = FIELDS[source]
     measure = "cost"
     uncosted: dict[tuple[str, str], int] = {}
     if cw is not None:

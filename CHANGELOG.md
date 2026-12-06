@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **New: usage reports across hosts in one command.**
+  `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
+  `--hosts [FILE]`, which runs `scripts/usage_collect.py`'s collector on the
+  hosts of its hosts file into a temporary directory and reports from those
+  records, and `--records [DIR]`, which reports from records gathered
+  earlier; `--host LABEL` narrows either, and `--by` accepts `host`. A
+  failed host is exit 1 with no table. Notes on stderr say what gathered
+  records cover and what the extraction left out. `agent_usage.py --source
+  ccc` still reads only this machine's ccc audit log and is a usage error
+  with them. README: **Reports across hosts**.
 - **New: the usage scripts can report quota instead of dollars.**
   `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
   `--cost-model [FILE]` (by default the `cost-model.json` that
@@ -44,7 +54,9 @@
   files in path order.** Before, they read them in the directory's order.
   Both now read logs through one shared reader, `scripts/session_log.py`.
   `agent_usage.py` now credits a response logged in two session files (a
-  resumed or forked session's copy) to the first of the two in path order.
+  resumed or forked session's copy) to the copy that has its request line,
+  the session that sent the request, else to the first of the two in path
+  order; totals do not change.
   Rows with equal cost print in a fixed order. `cache_ttl_model.py` now
   pairs a response with the request its `requestRef` names: when a session
   had two requests in flight at once, it used to give the first response the

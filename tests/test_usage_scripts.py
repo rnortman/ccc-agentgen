@@ -15,6 +15,7 @@ sys.path.insert(0, str(SCRIPTS))
 au = importlib.import_module("agent_usage")
 ct = importlib.import_module("cache_ttl_model")
 cm = importlib.import_module("cost_model")
+uc = importlib.import_module("usage_collect")
 
 MODEL = "claude-opus-5"  # $5 input, $25 output, $0.50 cache read per million
 
@@ -106,20 +107,21 @@ def test_agent_usage_scan_tallies_per_agent_and_model(usage_tree):
     assert set(t) == {("alpha", MODEL), ("alpha", "mystery-model"), ("bravo", MODEL),
                       ("task:helper", MODEL), ("(interactive)", MODEL)}
     alpha = t[("alpha", MODEL)]
-    assert alpha.requests == 2  # m-shared's copy and m-a1, once
-    assert (alpha.input, alpha.cache_write_1h, alpha.cache_read, alpha.output) == (101, 50, 40, 12)
+    assert alpha.requests == 1  # m-a1, once; m-shared's copy here has no request line
+    assert (alpha.input, alpha.cache_write_1h, alpha.cache_read, alpha.output) == (1, 50, 40, 2)
     assert alpha.sessions == {"s-a"}
-    assert alpha.cost == pytest.approx(cost(inp=100, out=10) + cost(inp=1, w1=50, read=40, out=2))
+    assert alpha.cost == pytest.approx(cost(inp=1, w1=50, read=40, out=2))
     sub = t[("task:helper", MODEL)]
     assert (sub.requests, sub.sessions) == (1, {"s-a"})
     assert t[("(interactive)", MODEL)].requests == 1
 
 
-def test_agent_usage_cross_file_repeat_goes_to_first_file_in_path_order(usage_tree):
+def test_agent_usage_cross_file_repeat_goes_to_the_file_with_its_request_line(usage_tree):
     sc = au.scan([usage_tree], None, None, None)
     bravo = sc.tallies[("bravo", MODEL)]
-    assert bravo.requests == 1
-    assert bravo.input == 7
+    assert bravo.requests == 2
+    assert bravo.input == 107
+    assert bravo.sessions == {"s-b"}
     assert sum(t.requests for t in sc.tallies.values()) == 6
 
 
@@ -167,6 +169,256 @@ def test_agent_usage_counts_bad_lines(tmp_path):
     assert sc.tallies[("alpha", MODEL)].requests == 1
 
 
+def scan_tree(root: Path, **kw) -> "au.Scanner":
+    return au.scan([root], kw.get("project"), kw.get("since"), kw.get("until"))
+
+
+def test_agent_usage_unpaired_copy_replaced_leaves_no_tally_or_session(tmp_path):
+    root = tmp_path / "projects"
+    write(root / "p" / "s-1.jsonl", [setting("copier"), resp("m1", 2, inp=5)])
+    write(root / "p" / "s-2.jsonl", [setting("maker"), api(0), resp("m1", 2, inp=5)])
+    t = scan_tree(root).tallies
+    assert set(t) == {("maker", MODEL)}
+    assert (t[("maker", MODEL)].requests, t[("maker", MODEL)].sessions) == (1, {"s-2"})
+
+
+def test_agent_usage_unpaired_copy_replaced_takes_its_session_out(tmp_path):
+    root = tmp_path / "projects"
+    write(root / "p" / "s-1.jsonl", [setting("same"), resp("m1", 2, inp=5)])
+    write(root / "p" / "s-2.jsonl", [setting("same"), api(0), resp("m1", 2, inp=5), api(5), resp("m2", 6)])
+    t = scan_tree(root).tallies[("same", MODEL)]
+    assert (t.requests, t.input, t.sessions) == (2, 15, {"s-2"})
+
+
+def test_agent_usage_paired_copy_first_is_kept(tmp_path):
+    root = tmp_path / "projects"
+    write(root / "p" / "s-1.jsonl", [setting("first"), api(0), resp("m1", 2, inp=5)])
+    write(root / "p" / "s-2.jsonl", [setting("second"), api(1), resp("m1", 2, inp=5)])
+    assert set(scan_tree(root).tallies) == {("first", MODEL)}
+
+
+def test_agent_usage_two_unpaired_copies_keep_the_first(tmp_path):
+    root = tmp_path / "projects"
+    write(root / "p" / "s-1.jsonl", [setting("first"), resp("m1", 2, inp=5)])
+    write(root / "p" / "s-2.jsonl", [setting("second"), resp("m1", 2, inp=5)])
+    t = scan_tree(root).tallies
+    assert set(t) == {("first", MODEL)} and t[("first", MODEL)].requests == 1
+
+
+def test_agent_usage_replaced_unpriced_copy_is_counted_once(tmp_path):
+    root = tmp_path / "projects"
+    odd = "mystery-model"
+    write(root / "p" / "s-1.jsonl", [setting("copier"), resp("m1", 2, model=odd)])
+    write(root / "p" / "s-2.jsonl", [setting("maker"), api(0, model=odd), resp("m1", 2, model=odd)])
+    sc = scan_tree(root)
+    assert sc.unpriced_models == {odd: 1}
+    assert {k: t.unpriced_requests for k, t in sc.tallies.items()} == {("maker", odd): 1}
+
+
+def test_agent_usage_copy_whose_original_is_outside_the_project_filter(tmp_path):
+    root = tmp_path / "projects"
+    write(root / "keep" / "s-1.jsonl", [setting("copier"), resp("m1", 2, inp=5)])
+    write(root / "other" / "s-2.jsonl", [setting("maker"), api(0), resp("m1", 2, inp=5)])
+    assert set(scan_tree(root, project="keep").tallies) == {("copier", MODEL)}
+    assert set(scan_tree(root).tallies) == {("maker", MODEL)}
+
+
+# agent_usage across hosts
+
+
+def hosts_file(tmp_path: Path, hosts: dict[str, Path]) -> Path:
+    p = tmp_path / "hosts.toml"
+    p.write_text("".join(f'[hosts.{label}]\nroots = ["{root}"]\n' for label, root in hosts.items()))
+    return p
+
+
+def gather(tmp_path: Path, hosts: dict[str, Path], since=None) -> Path:
+    """Records of local hosts, gathered by the collector running the real extractor."""
+    out = tmp_path / "records"
+    assert uc.collect(uc.load_hosts(hosts_file(tmp_path, hosts)), out, since, None) == []
+    return out
+
+
+def run_main(main, argv: list[str], capsys) -> tuple[int, str, str]:
+    code = main(argv)
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+@pytest.mark.parametrize("opts", [
+    [],
+    ["--since", ts(10), "--until", ts(3600)],
+    ["--project", "proj-a"],
+    ["--by", "agent", "--classes"],
+    "cost-model",
+])
+def test_agent_usage_records_equal_files(usage_tree, tmp_path, capsys, opts):
+    if opts == "cost-model":
+        opts = ["--cost-model", str(cost_model_file(tmp_path))]
+    since = au.parse_date(opts[opts.index("--since") + 1]) if "--since" in opts else None
+    until = au.parse_date(opts[opts.index("--until") + 1]) if "--until" in opts else None
+    project = opts[opts.index("--project") + 1] if "--project" in opts else None
+    records = gather(tmp_path, {"here": usage_tree}, since)
+    files = au.scan([usage_tree], project, since, until)
+    sc = au.Scanner(since, until)
+    sc.scan_calls(importlib.import_module("usage_records").iter_calls(records, ["here"]), project)
+    assert {("here", *k): t for k, t in files.tallies.items()} == sc.tallies
+    assert files.unpriced_models == sc.unpriced_models
+    capsys.readouterr()
+    for csv_opt in ([[]] if "--classes" in opts else [[], ["--csv"]]):
+        code, local, _err = run_main(au.main, ["--root", str(usage_tree), *opts, *csv_opt], capsys)
+        assert code == 0
+        code, pulled, err = run_main(au.main, ["--hosts", str(tmp_path / "hosts.toml"), *opts, *csv_opt],
+                                     capsys)
+        assert code == 0, err
+        assert pulled == local
+        code, gathered, _err = run_main(au.main, ["--records", str(records), *opts, *csv_opt], capsys)
+        assert code == 0
+        assert gathered == local
+
+
+@pytest.fixture
+def two_hosts(tmp_path):
+    a, b = tmp_path / "a" / "projects", tmp_path / "b" / "projects"
+    write(a / "p" / "s-1.jsonl", [setting("alpha"), api(0), resp("m1", 2, inp=5), api(5), resp("both", 6)])
+    write(b / "p" / "s-2.jsonl", [setting("alpha"), api(0), resp("m2", 2, inp=7), api(5), resp("both", 6)])
+    return gather(tmp_path, {"one": a, "two": b})
+
+
+def test_agent_usage_records_project_filter_follows_the_whole_tree_dedup(tmp_path, capsys):
+    root = tmp_path / "projects"
+    write(root / "keep" / "s-1.jsonl", [setting("copier"), resp("m1", 2, inp=5), api(3), resp("m2", 4)])
+    write(root / "other" / "s-2.jsonl", [setting("maker"), api(0), resp("m1", 2, inp=5)])
+    records = gather(tmp_path, {"here": root})
+    capsys.readouterr()
+    code, local, _err = run_main(au.main, ["--root", str(root), "--project", "keep", "--csv"], capsys)
+    assert code == 0
+    assert [ln.split(",")[:5] for ln in local.splitlines()[1:]] == [["copier", MODEL, "1", "2", "15"]]
+    code, gathered, _err = run_main(au.main, ["--records", str(records), "--project", "keep", "--csv"], capsys)
+    assert code == 0
+    assert [ln.split(",")[:5] for ln in gathered.splitlines()[1:]] == [["copier", MODEL, "1", "1", "10"]]
+
+
+def broken_records(tmp_path: Path, how: str) -> tuple[Path, str]:
+    """Records whose manifest is valid and whose host file is broken; the error message expected."""
+    root = tmp_path / "projects"
+    write(root / "p" / "s-1.jsonl", [setting("alpha"), api(0), resp("m1", 2)])
+    records = gather(tmp_path, {"here": root})
+    path = records / "here.jsonl"
+    if how == "missing":
+        path.unlink()
+        return records, f"no records file for host here: {path}"
+    n = len(path.read_text().splitlines()) + 1
+    with path.open("a") as fh:
+        fh.write("[1]\n")
+    return records, f"{path}:{n}: not a JSON object"
+
+
+@pytest.mark.parametrize("how", ["bad-line", "missing"])
+def test_agent_usage_unusable_records_file_exits_1(tmp_path, capsys, how):
+    records, message = broken_records(tmp_path, how)
+    capsys.readouterr()
+    code, out, err = run_main(au.main, ["--records", str(records), "--since", ts(0)], capsys)
+    assert (code, out) == (1, "")
+    assert err.endswith(f"agent_usage.py: {message}\n")
+
+
+def test_agent_usage_two_hosts(two_hosts, capsys):
+    capsys.readouterr()
+    code, out, _err = run_main(au.main, ["--records", str(two_hosts), "--csv"], capsys)
+    assert code == 0
+    rows = [ln.split(",") for ln in out.splitlines()[1:]]
+    assert [r[:4] for r in rows] == [["alpha", MODEL, "2", "3"]]  # "both" once
+    code, out, _err = run_main(au.main, ["--records", str(two_hosts), "--csv", "--by", "host,agent,model"],
+                               capsys)
+    assert out.splitlines()[0].startswith("host,agent,model,sessions,requests,input")
+    rows = sorted(ln.split(",")[:6] for ln in out.splitlines()[1:])
+    assert rows == [["one", "alpha", MODEL, "1", "2", "15"], ["two", "alpha", MODEL, "1", "1", "7"]]
+    code, out, _err = run_main(au.main, ["--records", str(two_hosts), "--csv", "--by", "host",
+                                         "--host", "two"], capsys)
+    assert [ln.split(",")[:3] for ln in out.splitlines()[1:]] == [["two", "1", "2"]]
+
+
+def test_agent_usage_extraction_notes_replace_bad_lines(tmp_path, capsys):
+    root = tmp_path / "projects"
+    path = write(root / "p" / "s.jsonl", [setting("alpha"), api(0), resp("m1", 1), resp("", 2)])
+    with path.open("a") as fh:
+        fh.write('{"type":"assistant","message":{"usage":\n')
+    records = gather(tmp_path, {"here": root})
+    capsys.readouterr()
+    code, _out, err = run_main(au.main, ["--root", str(root)], capsys)
+    assert "skipped 1 unparseable log lines" in err
+    code, _out, err = run_main(au.main, ["--records", str(records)], capsys)
+    assert code == 0
+    assert "unparseable log lines" not in err
+    assert ("agent_usage.py: the hosts' extraction skipped 1 unparseable lines "
+            "(session logs and ccc audit logs)") in err
+    assert ("agent_usage.py: the records leave out 1 responses with no time or no id; "
+            "file input counts them") in err
+
+
+def test_agent_usage_no_extraction_notes_when_nothing_left_out(usage_tree, tmp_path, capsys):
+    records = gather(tmp_path, {"here": usage_tree})
+    capsys.readouterr()
+    code, _out, err = run_main(au.main, ["--records", str(records)], capsys)
+    assert code == 0
+    assert err.splitlines()[0].startswith("[here] collected ")
+    assert "extraction" not in err and "leave out" not in err
+
+
+class FailingRunner:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, argv, bundle, stdout_path, relay):
+        self.calls += 1
+        relay("ssh: connect to host gamma: No route to host")
+        return 255
+
+
+def test_agent_usage_failed_host_fails_the_report(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    hosts = hosts_file(tmp_path, {"gamma": tmp_path})
+    runner = FailingRunner()
+    assert au.main(["--hosts", str(hosts)], runner) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "[gamma] ssh: connect to host gamma" in err
+    assert "agent_usage.py: no report: the pull failed on gamma; --host selects the other hosts" in err
+    assert not (tmp_path / "state").exists()
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["--source", "ccc", "--hosts"], "--source ccc reads this machine's ccc audit log only: "
+                                     "not available with --hosts or --records"),
+    (["--source", "ccc", "--by-variant", "--records"], "--source ccc reads this machine's ccc audit log"),
+    (["--by-variant", "--records"], "--by-variant needs --source ccc"),
+    (["--hosts", "--records"], "--hosts and --records are two inputs"),
+    (["--hosts", "--root", "r"], "--root reads this machine's logs"),
+    (["--host", "a"], "--host needs --hosts or --records"),
+    (["--by", "host,agent"], "--by host needs --hosts or --records"),
+    (["--source", "ccc", "--by", "host"], "--by host needs --hosts or --records"),
+])
+def test_agent_usage_multi_host_usage_errors(argv, message, capsys):
+    runner = FailingRunner()
+    with pytest.raises(SystemExit) as e:
+        au.main(argv, runner)
+    assert e.value.code == 2
+    assert message in capsys.readouterr().err
+    assert runner.calls == 0
+
+
+def test_agent_usage_hosts_file_error_and_bad_manifest(tmp_path, capsys):
+    runner = FailingRunner()
+    assert au.main(["--hosts", str(tmp_path / "missing.toml")], runner) == 2
+    assert capsys.readouterr().err.startswith("agent_usage.py: hosts file not found")
+    (tmp_path / "manifest.json").write_text("{}")
+    assert au.main(["--records", str(tmp_path)], runner) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and err == f"agent_usage.py: {tmp_path / 'manifest.json'} is not a format 1 manifest\n"
+    assert runner.calls == 0
+
+
 # Percent per thousand tokens; input is not fitted.
 COEF = {"input": None, "cache_write_5m": 2.0, "cache_write_1h": 4.0, "cache_read": 0.1, "output": 10.0}
 
@@ -191,9 +443,9 @@ def test_agent_usage_apply_cost_model(usage_tree, tmp_path):
     left = au.apply_cost_model(base, au.FIELDS["transcripts"], cw)
     got = {k: (round(t.quota, 9), t.uncosted) for k, t in base.items()}
     assert got == {
-        ("alpha", MODEL): (round(quota(w1=50, read=40, out=12), 9), 101),
+        ("alpha", MODEL): (round(quota(w1=50, read=40, out=2), 9), 1),
         ("alpha", "mystery-model"): (0.0, 15),
-        ("bravo", MODEL): (round(quota(out=3), 9), 7),
+        ("bravo", MODEL): (round(quota(out=13), 9), 107),
         ("task:helper", MODEL): (round(quota(out=4), 9), 4),
         ("(interactive)", MODEL): (round(quota(out=10), 9), 9),
     }
@@ -224,7 +476,7 @@ def test_agent_usage_main_with_cost_model(usage_tree, tmp_path, capsys):
     assert "quota %" in lines[2] and "uncost" in lines[2]
     assert lines[2].index("cost $") < lines[2].index("quota %") < lines[2].index("share")
     alpha = next(ln for ln in lines if ln.startswith(f"alpha / {MODEL}"))
-    assert f"{quota(w1=50, read=40, out=12):.3f}" in alpha and " 101 " in alpha
+    assert f"{quota(w1=50, read=40, out=2):.3f}" in alpha and alpha.split()[-3] == "1"
     total = next(ln for ln in lines if ln.startswith("TOTAL"))
     assert f"{quota(w1=50, read=40, out=29):.3f}" in total
     assert "tokens the cost model does not cost:" in err
@@ -242,7 +494,7 @@ def test_agent_usage_main_cost_model_csv(usage_tree, tmp_path, capsys):
     assert "quota %: percent" in err and "quota %" not in out
     first = out.splitlines()[1].split(",")
     assert first[:2] == ["alpha", MODEL]
-    assert first[header.index("quota_percent")] == f"{quota(w1=50, read=40, out=12):.6f}"
+    assert first[header.index("quota_percent")] == f"{quota(w1=50, read=40, out=2):.6f}"
 
 
 def test_agent_usage_main_without_cost_model(usage_tree, capsys):
@@ -542,3 +794,152 @@ def test_cache_ttl_unusable_cost_model_exits_before_scanning(tmp_path, capsys, m
     assert capsys.readouterr().err.startswith(f"cache_ttl_model.py: {path}: no window 'five_hour'")
     assert ct.main(["--root", root, "--cost-model", str(tmp_path / "missing.json")]) == 1
     assert "cannot read" in capsys.readouterr().err
+
+
+@pytest.fixture
+def ttl_tree_two_projects(ttl_tree):
+    write(ttl_tree / "q" / "other.jsonl", [setting("hitter"), api(0), resp("q1", 5, w1=500), api(30)])
+    return ttl_tree
+
+
+@pytest.mark.parametrize("opts", [
+    [],
+    ["--since", ts(60), "--until", ts(600)],
+    ["--project", "p"],
+    ["--by", "agent,model", "--causes", "3"],
+    "cost-model",
+])
+def test_cache_ttl_records_equal_files(ttl_tree_two_projects, tmp_path, capsys, opts):
+    root = ttl_tree_two_projects
+    if opts == "cost-model":
+        opts = ["--cost-model", str(cost_model_file(tmp_path))]
+    since = au.parse_date(opts[opts.index("--since") + 1]) if "--since" in opts else None
+    until = au.parse_date(opts[opts.index("--until") + 1]) if "--until" in opts else None
+    project = opts[opts.index("--project") + 1] if "--project" in opts else None
+    cw = cm.load(opts[opts.index("--cost-model") + 1]) if "--cost-model" in opts else None
+    records = gather(tmp_path, {"here": root}, since)
+    ur = importlib.import_module("usage_records")
+    args = ttl_args(root, since=since, until=until, project=project)
+    files = ct.run(args, cw)
+    from_records = ct.run(args, cw, ur.Input(records, ur.read_manifest(records)))
+    assert from_records[0] == files[0]
+    assert from_records[1] == files[1]
+    assert {k: v for k, v in from_records[2].items() if k not in ("files", "unanswered")} == \
+        {k: v for k, v in files[2].items() if k not in ("files", "unanswered")}
+    capsys.readouterr()
+    for csv_opt in ([], ["--csv"]):
+        code, local, _err = run_main(ct.main, ["--root", str(root), *opts, *csv_opt], capsys)
+        assert code == 0
+        code, pulled, err = run_main(ct.main, ["--hosts", str(tmp_path / "hosts.toml"), *opts, *csv_opt],
+                                     capsys)
+        assert code == 0, err
+        assert pulled == local
+        code, gathered, _err = run_main(ct.main, ["--records", str(records), *opts, *csv_opt], capsys)
+        assert code == 0
+        assert gathered == local
+
+
+@pytest.mark.parametrize("project", [None, "p"])
+def test_cache_ttl_records_stats_are_the_hosts_extraction(ttl_tree_two_projects, tmp_path, capsys, project):
+    root = ttl_tree_two_projects
+    records = gather(tmp_path, {"here": root})
+    project_opt = ["--project", project] if project else []
+    capsys.readouterr()
+    code, _out, err = run_main(ct.main, ["--root", str(root), *project_opt], capsys)
+    assert code == 0
+    files = 3 if project else 4
+    unanswered = 1 if project else 2
+    assert (f"\n{files} log files. {unanswered} requests logged no response (failed or interrupted) "
+            "and are left out") in err
+    code, _out, err = run_main(ct.main, ["--records", str(records), *project_opt], capsys)
+    assert code == 0
+    assert ("\n4 log files in the hosts' extraction (all projects). 2 requests there logged no response "
+            "(failed or interrupted) and are left out; each still refreshed the cache, "
+            "so some gaps read long.") in err
+
+
+def test_cache_ttl_two_hosts(two_hosts, capsys):
+    capsys.readouterr()
+    code, out, _err = run_main(ct.main, ["--records", str(two_hosts), "--csv"], capsys)
+    assert code == 0
+    assert [ln.split(",")[:2] for ln in out.splitlines()[1:]] == [["alpha", "3"]]  # "both" once
+    code, out, _err = run_main(ct.main, ["--records", str(two_hosts), "--csv", "--by", "host,agent,model"],
+                               capsys)
+    assert out.splitlines()[0].startswith("host,agent,model,requests,gap_first")
+    rows = sorted(ln.split(",")[:4] for ln in out.splitlines()[1:])
+    assert rows == [["one", "alpha", MODEL, "2"], ["two", "alpha", MODEL, "1"]]
+    code, out, _err = run_main(ct.main, ["--records", str(two_hosts), "--csv", "--by", "host",
+                                         "--host", "two"], capsys)
+    assert [ln.split(",")[:2] for ln in out.splitlines()[1:]] == [["two", "2"]]
+
+
+def test_cache_ttl_extraction_notes(tmp_path, capsys):
+    root = tmp_path / "projects"
+    path = write(root / "p" / "s.jsonl", [setting("alpha"), api(0), resp("m1", 1), api(2), resp("", 3)])
+    with path.open("a") as fh:
+        fh.write('{"type":"assistant","message":{"usage":\n')
+    records = gather(tmp_path, {"here": root})
+    capsys.readouterr()
+    code, _out, err = run_main(ct.main, ["--records", str(records)], capsys)
+    assert code == 0
+    assert ("cache_ttl_model.py: the hosts' extraction skipped 1 unparseable lines "
+            "(session logs and ccc audit logs)") in err
+    assert ("cache_ttl_model.py: the records leave out 1 responses with no time or no id; "
+            "file input counts them") in err
+
+
+def test_cache_ttl_no_extraction_notes_when_nothing_left_out(ttl_tree, tmp_path, capsys):
+    records = gather(tmp_path, {"here": ttl_tree})
+    capsys.readouterr()
+    code, _out, err = run_main(ct.main, ["--records", str(records)], capsys)
+    assert code == 0
+    assert err.splitlines()[0].startswith("[here] collected ")
+    assert "extraction skipped" not in err and "leave out" not in err
+
+
+def test_cache_ttl_failed_host_fails_the_report(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    hosts = hosts_file(tmp_path, {"gamma": tmp_path})
+    runner = FailingRunner()
+    assert ct.main(["--hosts", str(hosts)], runner) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "[gamma] ssh: connect to host gamma" in err
+    assert "cache_ttl_model.py: no report: the pull failed on gamma; --host selects the other hosts" in err
+    assert not (tmp_path / "state").exists()
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["--hosts", "--records"], "--hosts and --records are two inputs"),
+    (["--records", "--root", "r"], "--root reads this machine's logs"),
+    (["--host", "a"], "--host needs --hosts or --records"),
+    (["--by", "host"], "--by host needs --hosts or --records"),
+    (["--records", "--by", "host,variant"], "--by variant: choose from host, agent, model"),
+])
+def test_cache_ttl_multi_host_usage_errors(argv, message, capsys):
+    runner = FailingRunner()
+    with pytest.raises(SystemExit) as e:
+        ct.main(argv, runner)
+    assert e.value.code == 2
+    assert message in capsys.readouterr().err
+    assert runner.calls == 0
+
+
+@pytest.mark.parametrize("how", ["bad-line", "missing"])
+def test_cache_ttl_unusable_records_file_exits_1(tmp_path, capsys, how):
+    records, message = broken_records(tmp_path, how)
+    capsys.readouterr()
+    code, out, err = run_main(ct.main, ["--records", str(records), "--since", ts(0)], capsys)
+    assert (code, out) == (1, "")
+    assert err.endswith(f"cache_ttl_model.py: {message}\n")
+
+
+def test_cache_ttl_hosts_file_error_and_bad_manifest(tmp_path, capsys):
+    runner = FailingRunner()
+    assert ct.main(["--hosts", str(tmp_path / "missing.toml")], runner) == 2
+    assert capsys.readouterr().err.startswith("cache_ttl_model.py: hosts file not found")
+    (tmp_path / "manifest.json").write_text("{}")
+    assert ct.main(["--records", str(tmp_path)], runner) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and err == f"cache_ttl_model.py: {tmp_path / 'manifest.json'} is not a format 1 manifest\n"
+    assert runner.calls == 0

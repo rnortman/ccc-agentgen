@@ -52,11 +52,21 @@ and are in no figure; stderr lists them. The timing rules and the
 counterfactual are the same under either measure. An unusable cost-model
 file is exit 1, before any log is read.
 
+Several hosts: `--hosts [FILE]` runs usage_collect.py's collector on the
+hosts of its hosts file into a temporary directory and replays those
+records; `--records [DIR]` replays records it gathered earlier; `--host
+LABEL` narrows either. `--by` then also accepts `host`. The log-file and
+unanswered-request totals are then those of each host's whole extraction.
+A failed host, or records that cannot be used, is exit 1 with no table; a
+bad hosts file is exit 2.
+
 Usage:
   scripts/cache_ttl_model.py [--since 2026-11-01] [--until 2026-11-27]
                              [--project SUBSTR] [--by agent,model]
                              [--causes N] [--csv] [--root DIR ...]
                              [--cost-model [FILE] [--window KEY]]
+  scripts/cache_ttl_model.py (--hosts [FILE] | --records [DIR]) [--host LABEL ...]
+                             [--by host,agent,model] [other options]
 """
 
 from __future__ import annotations
@@ -68,8 +78,11 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
+from typing import Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import usage_collect  # noqa: E402
+import usage_records  # noqa: E402
 from agent_usage import fmt_tokens, parse_date, request_cost, usage_tokens  # noqa: E402
 from cost_model import DEFAULT_WINDOW, CostModelError, CostWindow, category_tokens, default_path, load  # noqa: E402
 from session_log import (  # noqa: E402
@@ -161,17 +174,21 @@ def quota_cost(cw: CostWindow):
     return cost
 
 
-def run(args, cw: CostWindow | None = None) -> tuple[dict, dict, dict]:
-    """Rows, causes and stats. stats["left_out"] counts requests left out of
-    cost by model; stats["uncosted_tokens"] counts, by (model, category), the
-    tokens of costed requests that the cost model does not cost."""
-    rows: dict[tuple[str, ...], Row] = defaultdict(Row)
-    causes: dict[tuple[str, str], Cause] = defaultdict(Cause)
-    left_out: dict[str, int] = defaultdict(int)
-    uncosted_tokens: dict[tuple[str, str], int] = defaultdict(int)
-    stats = {"unanswered": 0, "files": 0, "left_out": left_out, "uncosted_tokens": uncosted_tokens}
-    price = request_cost if cw is None else quota_cost(cw)
-    seen: set[tuple[str, str]] = set()
+def requests(args, stats: dict,
+             records: usage_records.Input | None) -> Iterator[tuple[str | None, str, Request]]:
+    """(host, agent, request) for every request read: from the session files
+    under args.root, host None, or from the usage records. Adds the log files
+    and unanswered requests read to stats; for records, the selected hosts'
+    extraction totals."""
+    if records is not None:
+        for h in records.hosts.values():
+            stats["files"] += h.count("files")
+            stats["unanswered"] += h.count("unanswered")
+        for call in records.calls():
+            if args.project and args.project not in call.project:
+                continue
+            yield call.host, call.agent, call.request
+        return
     roots = args.root or [Path.home() / ".claude" / "projects"]
     since_epoch = args.since.timestamp() if args.since else None
     for path, _project, _session, is_subagent in iter_session_files(roots, args.project, since_epoch):
@@ -180,44 +197,62 @@ def run(args, cw: CostWindow | None = None) -> tuple[dict, dict, dict]:
         stats["unanswered"] += sf.unanswered
         agent = subagent_label(path) if is_subagent else session_label(sf.agent_setting, sf.entrypoint)
         for req in sf.requests:
-            if req.start is None:
-                continue  # its api-request is not in this file: no send time, not in a chain
-            prev = req.prev
-            if req.key[0] and req.key in seen:
-                continue  # a resumed session's copy of a response counted elsewhere
-            seen.add(req.key)
-            if (args.since and req.start < args.since) or (args.until and req.start >= args.until):
-                continue
-            s = req.shared_read
-            actual = price(req.model, req.usage)
-            lo = price(req.model, counterfactual(req, prev, s, CUT_5M_LO, "5m"))
-            hi = price(req.model, counterfactual(req, prev, s, CUT_5M_HI, "5m"))
-            h1 = price(req.model, counterfactual(req, prev, s, CUT_1H, "1h"))
-            dims = {"agent": agent, "model": req.model}
-            row = rows[tuple(dims[d] for d in args.by)]
-            row.requests += 1
-            if prev is None:
-                row.buckets["first"] += 1
-                gap = None
-            else:
-                gap = (req.start - prev.start).total_seconds()
-                row.buckets[bucket_of(gap)] += 1
-            if None in (actual, lo, hi, h1):
-                row.unpriced += 1
-                left_out[req.model] += 1
-                continue
-            if cw is not None:
-                for category, n in cw.cost(req.model, category_tokens(req))[1].items():
-                    uncosted_tokens[(req.model, category)] += n
-            row.actual += actual
-            row.cf_5m_lo += lo
-            row.cf_5m_hi += hi
-            row.cf_1h += h1
-            if gap is not None and CUT_5M_LO < gap <= CUT_1H:
-                c = causes[(agent, req.trigger)]
-                c.n += 1
-                c.gaps.append(gap)
-                c.saved_by_1h += lo - h1
+            yield None, agent, req
+
+
+def run(args, cw: CostWindow | None = None,
+        records: usage_records.Input | None = None) -> tuple[dict, dict, dict]:
+    """Rows, causes and stats, from the session files under args.root or,
+    given `records`, from those usage records. stats["left_out"] counts
+    requests left out of cost by model; stats["uncosted_tokens"] counts, by
+    (model, category), the tokens of costed requests that the cost model
+    does not cost."""
+    rows: dict[tuple[str, ...], Row] = defaultdict(Row)
+    causes: dict[tuple[str, str], Cause] = defaultdict(Cause)
+    left_out: dict[str, int] = defaultdict(int)
+    uncosted_tokens: dict[tuple[str, str], int] = defaultdict(int)
+    stats = {"unanswered": 0, "files": 0, "left_out": left_out, "uncosted_tokens": uncosted_tokens}
+    price = request_cost if cw is None else quota_cost(cw)
+    seen: set[tuple[str, str]] = set()
+    for host, agent, req in requests(args, stats, records):
+        if req.start is None:
+            continue  # its api-request is not in this file: no send time, not in a chain
+        prev = req.prev
+        if req.key[0] and req.key in seen:
+            continue  # a resumed session's copy of a response counted elsewhere
+        seen.add(req.key)
+        if (args.since and req.start < args.since) or (args.until and req.start >= args.until):
+            continue
+        s = req.shared_read
+        actual = price(req.model, req.usage)
+        lo = price(req.model, counterfactual(req, prev, s, CUT_5M_LO, "5m"))
+        hi = price(req.model, counterfactual(req, prev, s, CUT_5M_HI, "5m"))
+        h1 = price(req.model, counterfactual(req, prev, s, CUT_1H, "1h"))
+        dims = {"host": host, "agent": agent, "model": req.model}
+        row = rows[tuple(dims[d] for d in args.by)]
+        row.requests += 1
+        if prev is None:
+            row.buckets["first"] += 1
+            gap = None
+        else:
+            gap = (req.start - prev.start).total_seconds()
+            row.buckets[bucket_of(gap)] += 1
+        if None in (actual, lo, hi, h1):
+            row.unpriced += 1
+            left_out[req.model] += 1
+            continue
+        if cw is not None:
+            for category, n in cw.cost(req.model, category_tokens(req))[1].items():
+                uncosted_tokens[(req.model, category)] += n
+        row.actual += actual
+        row.cf_5m_lo += lo
+        row.cf_5m_hi += hi
+        row.cf_1h += h1
+        if gap is not None and CUT_5M_LO < gap <= CUT_1H:
+            c = causes[(agent, req.trigger)]
+            c.n += 1
+            c.gaps.append(gap)
+            c.saved_by_1h += lo - h1
     stats["left_out"] = dict(left_out)
     stats["uncosted_tokens"] = dict(uncosted_tokens)
     return rows, causes, stats
@@ -237,7 +272,10 @@ def fmt_pct(x: float, base: float) -> str:
     return f"{x / base:+.0%}" if base else "-"
 
 
-def print_tables(rows, causes, stats, by: list[str], n_causes: int, cw: CostWindow | None = None) -> None:
+def print_tables(rows, causes, stats, by: list[str], n_causes: int, cw: CostWindow | None = None,
+                 from_records: bool = False) -> None:
+    """The tables to stdout, the closing notes to stderr. `from_records`:
+    stats' file and unanswered totals are the hosts' whole extractions."""
     order = sorted(rows.items(), key=lambda kv: -kv[1].actual)
     label = " / ".join(by)
     w = max([len(" / ".join(k)) for k in rows] + [len(label), 5])
@@ -281,8 +319,10 @@ def print_tables(rows, causes, stats, by: list[str], n_causes: int, cw: CostWind
                 print(f"{agent:<{aw}}  {trig:<{tw}}  {c.n:>6} {median(c.gaps) / 60:>6.1f}m  "
                       f"{c.saved_by_1h:>10.{3 if cw else 2}f}")
 
-    print(f"\n{stats['files']} log files. {stats['unanswered']} requests logged no response "
-          "(failed or interrupted) and are left out; each still refreshed the cache, "
+    files = (f"{stats['files']} log files in the hosts' extraction (all projects). "
+             f"{stats['unanswered']} requests there logged no response" if from_records
+             else f"{stats['files']} log files. {stats['unanswered']} requests logged no response")
+    print(f"\n{files} (failed or interrupted) and are left out; each still refreshed the cache, "
           "so some gaps read long.", file=sys.stderr)
     if cw is None:
         if tot.unpriced:
@@ -336,9 +376,12 @@ def write_csv(rows, by: list[str], cw: CostWindow | None = None) -> None:
                    + ([] if cw is None else [r.unpriced]))
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--by", default="agent", help="comma-separated grouping: agent,model. Default: agent")
+def main(argv: list[str] | None = None, runner: usage_collect.Runner = usage_collect.run_process) -> int:
+    prog = "cache_ttl_model.py"
+    ap = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n\n")[0])
+    ap.add_argument("--by", default="agent",
+                    help="comma-separated grouping: agent,model; host with --hosts or --records. "
+                         "Default: agent")
     ap.add_argument("--root", action="append", type=Path,
                     help="projects dir to scan (repeatable; default ~/.claude/projects)")
     ap.add_argument("--since", type=parse_date, help="only requests starting at or after this ISO date/time")
@@ -352,11 +395,15 @@ def main(argv: list[str] | None = None) -> int:
                          f"(default file {default_path()})")
     ap.add_argument("--window", metavar="KEY",
                     help=f"--cost-model only: the cost model's quota window (default {DEFAULT_WINDOW})")
+    usage_records.add_arguments(ap)
     args = ap.parse_args(argv)
+    usage_records.check_arguments(ap, args)
+    multi = usage_records.from_hosts(args)
     args.by = [d.strip() for d in args.by.split(",") if d.strip()]
-    bad = [d for d in args.by if d not in ("agent", "model")]
+    dims = ("host", "agent", "model") if multi else ("agent", "model")
+    bad = [d for d in args.by if d not in dims]
     if bad:
-        ap.error(f"--by {','.join(bad)}: choose from agent, model")
+        ap.error(f"--by {','.join(bad)}: choose from {', '.join(dims)}")
     if args.window is not None and args.cost_model is None:
         ap.error("--window needs --cost-model")
     cw = None
@@ -364,15 +411,23 @@ def main(argv: list[str] | None = None) -> int:
         try:
             cw = load(args.cost_model, args.window or DEFAULT_WINDOW)
         except CostModelError as e:
-            print(f"cache_ttl_model.py: {e}", file=sys.stderr)
+            print(f"{prog}: {e}", file=sys.stderr)
             return 1
-    rows, causes, stats = run(args, cw)
+    try:
+        with usage_records.open_input(args, args.since, args.until, prog, runner) as records:
+            rows, causes, stats = run(args, cw, records)
+    except usage_collect.UsageError as e:
+        print(f"{prog}: {e}", file=sys.stderr)
+        return 2
+    except usage_records.RecordsError as e:
+        print(f"{prog}: {e}", file=sys.stderr)
+        return 1
     if args.csv:
         write_csv(rows, args.by, cw)
         if cw is not None:
             print_cost_model_notes(stats)
     else:
-        print_tables(rows, causes, stats, args.by, args.causes, cw)
+        print_tables(rows, causes, stats, args.by, args.causes, cw, multi)
     return 0
 
 
