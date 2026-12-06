@@ -427,6 +427,10 @@ def format_ts(ts: datetime | None) -> str | None:
     return ts.replace(tzinfo=None).isoformat(timespec=spec) + "Z"
 
 
+# The token counts of a call record, in its field order.
+TOKEN_FIELDS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")
+
+
 def request_to_json(req: Request) -> dict:
     """The request fields of a call record, from `message_id` on."""
     return {
@@ -434,11 +438,7 @@ def request_to_json(req: Request) -> dict:
         "request_id": req.request_id,
         "ts": format_ts(req.ts),
         "model": req.model,
-        "input": req.input,
-        "cache_write_5m": req.cache_write_5m,
-        "cache_write_1h": req.cache_write_1h,
-        "cache_read": req.cache_read,
-        "output": req.output,
+        **{f: getattr(req, f) for f in TOKEN_FIELDS},
         "speed": req.speed,
         "entrypoint": req.entrypoint,
         "start": format_ts(req.start),
@@ -454,25 +454,55 @@ def request_to_json(req: Request) -> dict:
     }
 
 
+def _record_time(v, what: str, nullable: bool) -> datetime | None:
+    if v is None and nullable:
+        return None
+    t = parse_utc(v) if isinstance(v, str) else None
+    if t is None:
+        raise ValueError(f"{what} is not a time: {v!r}")
+    return t
+
+
+def _record_count(v, what: str) -> int:
+    if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+        raise ValueError(f"{what} is not a non-negative integer: {v!r}")
+    return v
+
+
+def _record_ttl(v, what: str) -> str | None:
+    if v is not None and not isinstance(v, str):
+        raise ValueError(f"{what} is not a string or null: {v!r}")
+    return v
+
+
+def _record_prev(p) -> Prev | None:
+    if p is None:
+        return None
+    if not isinstance(p, dict):
+        raise ValueError(f"prev is not an object or null: {p!r}")
+    return Prev(_record_time(p.get("start"), "prev.start", nullable=False),
+                _record_ttl(p.get("ttl"), "prev.ttl"), _record_count(p.get("cached"), "prev.cached"))
+
+
 def request_from_json(obj: dict) -> Request:
-    """A `Request` from a call record's request fields; other keys are ignored."""
-    p = obj.get("prev")
+    """A `Request` from a call record's request fields; other keys are ignored.
+
+    KeyError for a missing required key; ValueError for a `start` or `prev`
+    that `request_to_json` cannot have written, or a `ttl`, `shared_read` or
+    `unanswered_before` of the wrong type.
+    """
     return Request(
         message_id=obj["message_id"],
         request_id=obj["request_id"],
         ts=parse_utc(obj.get("ts")),
         model=obj["model"],
-        input=obj["input"],
-        cache_write_5m=obj["cache_write_5m"],
-        cache_write_1h=obj["cache_write_1h"],
-        cache_read=obj["cache_read"],
-        output=obj["output"],
+        **{f: obj[f] for f in TOKEN_FIELDS},
         speed=obj.get("speed"),
         entrypoint=obj.get("entrypoint"),
-        start=parse_utc(obj.get("start")),
-        ttl=obj.get("ttl"),
+        start=_record_time(obj["start"], "start", nullable=True),
+        ttl=_record_ttl(obj.get("ttl"), "ttl"),
         trigger=obj.get("trigger"),
-        unanswered_before=obj.get("unanswered_before", 0),
-        prev=None if p is None else Prev(parse_utc(p["start"]), p.get("ttl"), p["cached"]),
-        shared_read=obj.get("shared_read", 0),
+        unanswered_before=_record_count(obj.get("unanswered_before", 0), "unanswered_before"),
+        prev=_record_prev(obj["prev"]),
+        shared_read=_record_count(obj.get("shared_read", 0), "shared_read"),
     )

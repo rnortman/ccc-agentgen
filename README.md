@@ -1311,6 +1311,98 @@ consumer of the records.
 **Exit codes.** 0 when every host succeeded; 1 when any failed (the last
 stderr line names them); 2 on a usage or hosts-file error, with nothing run.
 
+### Reports across hosts
+
+`scripts/agent_usage.py` and `scripts/cache_ttl_model.py` report from the
+records of several hosts instead of this machine's session logs:
+
+```
+scripts/agent_usage.py --hosts [FILE] [--host LABEL ...] [--by host,agent,model] …
+scripts/agent_usage.py --records [DIR] [--host LABEL ...] …
+scripts/cache_ttl_model.py --hosts [FILE] [--by host,agent,model] …
+scripts/cache_ttl_model.py --records [DIR] …
+```
+
+- `--hosts [FILE]` pulls and reports in one command: it runs the collector
+  on the hosts of `FILE` (by default the hosts file above), as
+  `usage_collect.py` does, with the report's `--since`, then reports from
+  what came back. Each host's collector messages appear on stderr under its
+  label. The records go to a temporary directory that is removed when the
+  report ends, whether it succeeds or not; the gathered set in
+  `usage-records/` is not touched, because a report over a short window
+  would replace each host's file with a short extract, and the quota
+  dataset takes its period from that directory.
+- `--records [DIR]` reports from records gathered earlier (by default the
+  collector's output directory). Nothing is contacted. Use it to run
+  several reports over one pull.
+- `--host LABEL` (repeatable), with either, takes only those hosts.
+- `--by` accepts `host`. The default grouping sums the hosts;
+  `--by host,agent,model` splits them. A response found on two hosts (a
+  copied log tree) is counted once.
+
+Everything else — `--since`, `--until`, `--project`, `--cost-model`, `--csv`
+and the rest — works as on local logs. Without `--hosts` or `--records`
+both scripts read this machine's logs as before.
+
+`agent_usage.py --source ccc` and `--by-variant` report the local machine
+only: they read this machine's ccc audit log, and are a usage error with
+`--hosts` or `--records`. The usage records hold no per-run tokens from
+ccc's audit log.
+
+**A failed host fails the report.** If any host of a `--hosts` pull fails,
+the script exits 1 with no table, and the last stderr line names the failed
+hosts; `--host` selects the others. A table that silently lacks a machine
+would read as the whole picture.
+
+**Notes on stderr** (stdout stays the table, so `--csv` output is clean):
+
+- With `--records`, one line per host says what its records cover:
+  `[beta] collected <time>, calls from <since | the beginning> to <until |
+  then>`. A warning follows when the report's window reaches outside it: no
+  `--since`, or an earlier one, when the host was collected with a
+  `--since`; or an `--until` later than the host's `until` (or, without
+  one, than its collection time). The report still prints.
+- From the manifest's counts, for the selected hosts' whole extraction: how
+  many unparseable lines the extraction skipped (session logs and ccc
+  audit logs together), and how many responses with no time or no message
+  id the records leave out. Each line prints only when its number is above
+  zero.
+
+**Exit codes.** 0 with a report; 1 when a host of a pull failed, or the
+records cannot be used (no or a bad manifest, a missing host file, a bad
+record line, a `--host` the manifest lacks), with no table; 2 on a usage
+error (`--hosts` with `--records`; `--root` with either; `--host` or
+`--by host` with neither) or a hosts-file error, including a `--host` the
+hosts file lacks, with nothing run.
+
+**How records differ from local logs.** For the same logs, the two inputs
+give the same report except:
+
+- Responses with no time or no message id: both scripts count them from
+  files; the extractor drops them. The note above gives the number.
+- A response logged under one message id with two request ids: two
+  responses from files, one from records.
+- Unparseable lines: `agent_usage.py`'s own "skipped N unparseable log
+  lines" counts session logs only and does not print with records; the
+  extraction note counts ccc's audit log too.
+- `cache_ttl_model.py`'s closing line counts log files and unanswered
+  requests over each host's whole extraction — every project, the
+  extraction's window — and says so ("N log files in the hosts' extraction
+  (all projects)"), not over the report's `--project` or window.
+- With `--records`, a request sent before a host's collection `until` and
+  answered after it is not in the records; `cache_ttl_model.py` would count
+  it from files. A pull has no such edge: it passes no `--until` to the
+  collector, and each script applies its own.
+- With `--project`, records hold one copy of each response, chosen over
+  the host's whole log tree, and the filter applies to that copy's project.
+  A response logged in two projects counts under the project of the kept
+  copy, so a narrowed report from records can lack a copy that file input,
+  reading only the matching projects, counts.
+
+A response logged in two session files (a resumed or forked session's copy)
+is counted once by both inputs, under the copy that has its request line —
+the session that sent the request — else the first copy.
+
 ## Quota cost model
 
 Three scripts turn the usage records and claude-usage-mqtt's poll log into
