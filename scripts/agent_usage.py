@@ -36,29 +36,39 @@ Model class and subscription pool:
   gives the row's share of its pool's cost beside `share`, its share of the
   total. `--classes` prints a class and pool summary after the main table.
 
+ccc runs (`--source ccc`): one row per finished ccc run's LLM model, from
+the run's end record in ccc's audit log, by agent, variant, profile,
+harness and model; Codex runs included. When ccc switches profile inside
+one run because of a usage limit, the run is counted under the profile it
+switched to and the tokens spent before the switch are not in this report;
+the transcripts source counts them.
+
 Several hosts: `--hosts [FILE]` runs usage_collect.py's collector on the
 hosts of its hosts file into a temporary directory and reports from those
 records; `--records [DIR]` reports from records it gathered earlier;
-`--host LABEL` narrows either. `--by` then also accepts `host`; the default
-grouping sums the hosts. A failed host, or records that cannot be used, is
-exit 1 with no table; a bad hosts file is exit 2. `--source ccc` reads this
-machine's ccc audit log only and does not take them.
+`--host LABEL` narrows either. Either source reads them: `--source ccc`
+reads the run records. `--by` then also accepts `host`; the default
+grouping sums the hosts, and a ccc run on two hosts (same invocation id)
+is counted once. A failed host, or records that cannot be used, is exit 1
+with no table; a bad hosts file is exit 2. `--root` and `--audit-dir` read
+this machine's logs and are usage errors with them.
 
 Usage:
   scripts/agent_usage.py [--since 2026-11-01] [--until 2026-11-27]
-                         [--project SUBSTR] [--source ccc [--by-variant]]
-                         [--by agent,model|class|pool] [--no-model]
-                         [--classes] [--csv] [--root DIR ...]
+                         [--project SUBSTR] [--by agent,model|class|pool]
+                         [--no-model] [--classes] [--csv] [--root DIR ...]
                          [--cost-model [FILE] [--window KEY]]
-  scripts/agent_usage.py (--hosts [FILE] | --records [DIR]) [--host LABEL ...]
-                         [--by host,agent,model|class|pool] [other options]
+  scripts/agent_usage.py --source ccc [--by-variant] [--audit-dir DIR]
+                         [--by agent,variant,profile,harness,model|class|pool]
+                         [other options]
+  scripts/agent_usage.py [--source ccc] (--hosts [FILE] | --records [DIR])
+                         [--host LABEL ...] [--by host,...] [other options]
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import json
 import os
 import sys
 from collections import defaultdict
@@ -70,6 +80,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cost_model import DEFAULT_WINDOW, CostModelError, CostWindow, category_tokens, default_path, load  # noqa: E402
 import usage_collect  # noqa: E402
 import usage_records  # noqa: E402
+import usage_extract  # noqa: E402
+# TODO(quality-variant-reexport-shim-for-cycle-retro): cycle_retro.py calls agent_usage.variant.
+from usage_extract import variant  # noqa: E402,F401
 from session_log import (  # noqa: E402
     Request,
     SessionFile,
@@ -382,113 +395,52 @@ def default_audit_dir() -> Path:
     return Path(state) / "ccc" / "audit"
 
 
-def variant(agents_config: str | None) -> str:
-    """configs/<variant>/<name>.toml -> "<variant>/<name>"; else the file name."""
-    if not agents_config:
-        return "(none)"
-    p = Path(agents_config)
-    if p.parent.parent.name == "configs":
-        return f"{p.parent.name}/{p.stem}"
-    return p.name
+def tally_runs(runs, fields: list[str], since: datetime | None, until: datetime | None,
+               project_filter: str | None) -> tuple[dict[tuple[str, ...], Tally], dict[str, int]]:
+    """Tallies of ccc runs (usage_records.Run), keyed by `fields`, and the unpriced entries by
+    `<harness>:<model>`.
 
-
-def audit_cache_writes(mu: dict) -> tuple[int, int]:
-    """(5-minute, 1-hour) cache-write tokens of a `modelUsage` entry.
-
-    The TTL split when both keys are present and sum to the total; else the
-    total, as 5-minute writes.
+    One tally per usage entry: Claude runs carry Claude Code's own cost,
+    which covers the whole subprocess including its in-process subagents;
+    an entry without a cost (Codex, or a Claude entry without `costUSD`) is
+    left out of cost and counted as unpriced. A run whose `inv` was already
+    tallied, from an earlier host, is skipped.
     """
-    total = mu.get("cacheCreationInputTokens") or 0
-    w5 = mu.get("cacheCreationEphemeral5mInputTokens")
-    w1 = mu.get("cacheCreationEphemeral1hInputTokens")
-    if isinstance(w5, int) and isinstance(w1, int) and w5 + w1 == total:
-        return w5, w1
-    return total, 0
-
-
-def scan_ccc(audit_dir: Path, since, until, project_filter):
-    """One row per ccc invocation that finished, from its `end` record.
-
-    Claude runs carry Claude Code's own cost (`native.modelUsage`), which
-    covers the whole subprocess including its in-process subagents. Codex
-    runs carry tokens only; their cost is left at 0 and flagged.
-
-    Tallies are keyed by FIELDS["ccc"]; `regroup` turns them into rows.
-    """
-    by = FIELDS["ccc"]
-    variants: dict[str, str] = {}
-    index = audit_dir / "traces.jsonl"
-    if index.exists():
-        for raw in index.open("rb"):
-            try:
-                d = json.loads(raw)
-            except ValueError:
-                continue
-            variants[d.get("trace", "")] = variant(d.get("agents_config"))
     grouped: dict[tuple[str, ...], Tally] = defaultdict(Tally)
     unpriced: dict[str, int] = defaultdict(int)
-    for f in audit_dir.glob("*.jsonl"):
-        if f.name == "traces.jsonl":
+    seen: set[str] = set()
+    for run in runs:
+        if (since and run.ts < since) or (until and run.ts >= until):
             continue
-        trace = f.stem
-        spawns: dict[str, dict] = {}
-        starts: dict[str, dict] = {}
-        for raw in f.open("rb"):
-            try:
-                d = json.loads(raw)
-            except ValueError:
-                continue
-            t = d.get("t")
-            if t == "start":
-                starts[d["inv"]] = d
-            elif t == "spawn":
-                spawns[d["inv"]] = d
-            elif t == "end":
-                ts = parse_ts(d.get("ts"))
-                if (since and ts and ts < since) or (until and ts and ts >= until):
-                    continue
-                sp = spawns.get(d["inv"], {})
-                if project_filter and project_filter not in (sp.get("cwd") or ""):
-                    continue
-                st = starts.get(d["inv"], {})
-                harness = sp.get("harness") or "?"
-                native = d.get("native") if isinstance(d.get("native"), dict) else {}
-                agent = sp.get("agent") or st.get("agent") or f"({st.get('cmd') or '?'}, no agent)"
-                base = {
-                    "agent": agent,
-                    "variant": variants.get(trace, "(unindexed)"),
-                    "profile": sp.get("profile") or "(ambient)",
-                    "harness": harness,
-                }
-                session = d.get("session") or sp.get("session") or d["inv"]
-                model_usage = native.get("modelUsage")
-                if isinstance(model_usage, dict) and model_usage:
-                    for model, mu in model_usage.items():
-                        dims = dict(base, model=mu.get("canonicalModel") or model)
-                        tl = grouped[tuple(dims[x] for x in by)]
-                        tl.requests += 1
-                        tl.sessions.add(session)
-                        tl.input += mu.get("inputTokens") or 0
-                        tl.output += mu.get("outputTokens") or 0
-                        tl.cache_read += mu.get("cacheReadInputTokens") or 0
-                        w5, w1 = audit_cache_writes(mu)
-                        tl.cache_write_5m += w5
-                        tl.cache_write_1h += w1
-                        tl.cost += mu.get("costUSD") or 0.0
-                elif isinstance(native.get("usage"), dict):
-                    u = native["usage"]
-                    dims = dict(base, model=sp.get("model") or "?")
-                    tl = grouped[tuple(dims[x] for x in by)]
-                    tl.requests += 1
-                    tl.sessions.add(session)
-                    cached = u.get("cached_input_tokens") or 0
-                    tl.input += (u.get("input_tokens") or 0) - cached
-                    tl.cache_read += cached
-                    tl.cache_write_5m += u.get("cache_write_input_tokens") or 0
-                    tl.output += u.get("output_tokens") or 0
-                    tl.unpriced_requests += 1
-                    unpriced[f"{harness}:{dims['model']}"] += 1
-    return grouped, unpriced
+        if project_filter and project_filter not in (run.cwd or ""):
+            continue
+        if run.inv in seen:
+            continue
+        seen.add(run.inv)
+        base = {"host": run.host, "agent": run.agent, "variant": run.variant,
+                "profile": run.profile or "(ambient)", "harness": run.harness}
+        for u in run.usage:
+            tl = grouped[tuple(u.model if f == "model" else base[f] for f in fields)]
+            tl.requests += 1
+            tl.sessions.add(run.session)
+            tl.input += u.input
+            tl.output += u.output
+            tl.cache_read += u.cache_read
+            tl.cache_write_5m += u.cache_write_5m
+            tl.cache_write_1h += u.cache_write_1h
+            if u.cost_usd is None:
+                tl.unpriced_requests += 1
+                unpriced[f"{run.harness}:{u.model}"] += 1
+            else:
+                tl.cost += u.cost_usd
+    return dict(grouped), dict(unpriced)
+
+
+def local_runs(audit_dir: Path, since: datetime | None, until: datetime | None,
+               counts: usage_extract.Counts) -> list[usage_records.Run]:
+    """This machine's ccc runs, read by the extractor; raises usage_extract.ExtractError."""
+    _spans, recs = usage_extract.extract_ccc(audit_dir, since, until, counts)
+    return [usage_records.run_from_record(r, None, str(audit_dir)) for r in recs]
 
 
 def regroup(base: dict[tuple[str, ...], Tally], fields: list[str], by: list[str]) -> dict[tuple[str, ...], Tally]:
@@ -623,11 +575,12 @@ def print_uncosted(uncosted: dict[tuple[str, str], int], cw: CostWindow) -> None
 
 
 # The fields each source's raw tallies are keyed by; "records" is session logs
-# read through usage records (--hosts, --records).
+# and "ccc-records" ccc runs, read through usage records (--hosts, --records).
 FIELDS = {
     "transcripts": ["agent", "model"],
     "ccc": ["agent", "variant", "profile", "harness", "model"],
     "records": ["host", "agent", "model"],
+    "ccc-records": ["host", "agent", "variant", "profile", "harness", "model"],
 }
 # Grouping dimensions: the raw fields plus those derived from the model.
 DIMS = {source: fields + ["class", "pool"] for source, fields in FIELDS.items()}
@@ -638,11 +591,13 @@ def main(argv: list[str] | None = None, runner: usage_collect.Runner = usage_col
     ap = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", choices=["transcripts", "ccc"], default="transcripts",
                     help="transcripts: Claude Code session logs (default); "
-                         "ccc: ccc's audit log (adds variant, profile, Codex)")
+                         "ccc: ccc's audit log, or the run records with --hosts or --records "
+                         "(adds variant, profile, Codex)")
     ap.add_argument("--by", default="agent,model",
                     help="comma-separated grouping: agent,model (transcripts); "
                          "agent,variant,profile,harness,model (ccc); host with --hosts or "
-                         "--records; class and pool (either source). Default: agent,model")
+                         "--records (either source); class and pool (either source). "
+                         "Default: agent,model")
     ap.add_argument("--classes", action="store_true",
                     help="after the main table, print cost by model class (share of total "
                          "and of its pool) and by pool (fable vs non-fable)")
@@ -652,8 +607,8 @@ def main(argv: list[str] | None = None, runner: usage_collect.Runner = usage_col
     ap.add_argument("--root", action="append", type=Path,
                     help="projects dir to scan (repeatable; default ~/.claude/projects)")
     ap.add_argument("--audit-dir", type=Path,
-                    default=default_audit_dir(),
-                    help="ccc audit dir (default ~/.local/state/ccc/audit)")
+                    help="--source ccc: this machine's ccc audit dir "
+                         "(default ~/.local/state/ccc/audit)")
     ap.add_argument("--since", type=parse_date, help="only usage at or after this ISO date/time (UTC unless offset given)")
     ap.add_argument("--until", type=parse_date, help="only usage before this ISO date/time")
     ap.add_argument("--project", help="transcripts: project dir name contains this; ccc: run cwd contains this")
@@ -673,11 +628,13 @@ def main(argv: list[str] | None = None, runner: usage_collect.Runner = usage_col
         if "variant" not in by:
             by.insert(by.index("agent") + 1 if "agent" in by else 0, "variant")
     multi = usage_records.from_hosts(args)
-    # TODO(agent-usage-ccc-source-is-local-only): --source ccc reads only this machine's ccc audit log.
-    if args.source == "ccc" and multi:
-        ap.error("--source ccc reads this machine's ccc audit log only: not available with --hosts or --records")
+    if args.audit_dir is not None and multi:
+        ap.error("--audit-dir reads this machine's audit log: not available with --hosts or --records")
     usage_records.check_arguments(ap, args)
-    source = "records" if multi else args.source
+    if multi:
+        source = "ccc-records" if args.source == "ccc" else "records"
+    else:
+        source = args.source
     if args.no_model and "model" in by:
         by.remove("model")
     bad = [d for d in by if d not in DIMS[source]]
@@ -696,19 +653,33 @@ def main(argv: list[str] | None = None, runner: usage_collect.Runner = usage_col
             print(f"{prog}: {e}", file=sys.stderr)
             return 1
 
-    if args.source == "ccc":
-        base, unpriced = scan_ccc(args.audit_dir, args.since, args.until, args.project)
-        bad_lines = 0
-    else:
+    bad_runs = 0
+    if source == "ccc":
+        counts = usage_extract.Counts()
         try:
-            with usage_records.open_input(args, args.since, args.until, prog, runner) as records:
-                if records is None:
-                    roots = args.root or [Path.home() / ".claude" / "projects"]
-                    sc = scan(roots, args.project, args.since, args.until)
+            runs = local_runs(args.audit_dir or default_audit_dir(), args.since, args.until, counts)
+        except usage_extract.ExtractError as e:
+            print(f"{prog}: {e}", file=sys.stderr)
+            return 1
+        base, unpriced = tally_runs(runs, FIELDS["ccc"], args.since, args.until, args.project)
+        bad_lines, bad_runs = counts.bad_lines, counts.dropped["bad_runs"]
+    else:
+        what = "runs" if args.source == "ccc" else "calls"
+        try:
+            with usage_records.open_input(args, args.since, args.until, prog, runner, what=what) as records:
+                if source == "ccc-records":
+                    # The extraction's skipped-line and left-out-run counts are on stderr already.
+                    base, unpriced = tally_runs(records.runs(), FIELDS[source], args.since,
+                                                args.until, args.project)
+                    bad_lines = 0
                 else:
-                    sc = Scanner(args.since, args.until)
-                    sc.scan_calls(records.calls(), args.project)
-                base, unpriced, bad_lines = sc.tallies, sc.unpriced_models, sc.bad_lines
+                    if records is None:
+                        roots = args.root or [Path.home() / ".claude" / "projects"]
+                        sc = scan(roots, args.project, args.since, args.until)
+                    else:
+                        sc = Scanner(args.since, args.until)
+                        sc.scan_calls(records.calls(), args.project)
+                    base, unpriced, bad_lines = sc.tallies, sc.unpriced_models, sc.bad_lines
         except usage_collect.UsageError as e:
             print(f"{prog}: {e}", file=sys.stderr)
             return 2
@@ -740,6 +711,8 @@ def main(argv: list[str] | None = None, runner: usage_collect.Runner = usage_col
         print_uncosted(uncosted, cw)
     if bad_lines:
         print(f"skipped {bad_lines} unparseable log lines", file=sys.stderr)
+    if bad_runs:
+        print(f"skipped {bad_runs} runs whose end record has no usable time or token count", file=sys.stderr)
     return 0
 
 

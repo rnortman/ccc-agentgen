@@ -21,8 +21,16 @@ Records on stdout:
   `session-owner` line of a session file that yielded a call record; it has
   an account and no profile or times. `ccc` and `brenn` spans are kept when
   they overlap the window.
-- `{"kind":"end","format":1, …}`: the last line, with counts. Written only on
-  success; a stream without it is incomplete.
+- `{"kind":"run", …}`: one per `end` record in ccc's audit log that carries
+  usage and whose `ts` is in `[since, until)`: `inv`, `trace`, `ts`,
+  `session`, `agent`, `variant`, `profile`, `harness`, `cwd`, and `usage`,
+  one object per LLM model with `model`, the five token counts and
+  `cost_usd` (a finite number, or null). Usage is `native.modelUsage` when it is a
+  non-empty object, else `native.usage` (Codex). No prompt, message or
+  error text.
+- `{"kind":"end","format":2, …}`: the last line, with counts; `runs` is null
+  without `--ccc-audit`. Written only on success; a stream without it is
+  incomplete.
 
 The extractor writes nothing but stdout and stderr; the one program it runs
 is `brenn cc-profile-export`, which opens the store read-only. Exit 0 on
@@ -44,6 +52,7 @@ if sys.version_info < (3, 11):
 
 import argparse
 import json
+import math
 import subprocess
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -61,7 +70,7 @@ from session_log import (
     subagent_label,
 )
 
-FORMAT = 1  # the record format's version, carried in the trailer
+FORMAT = 2  # the record format's version, carried in the trailer
 
 
 class ExtractError(Exception):
@@ -75,7 +84,7 @@ class Counts:
     bad_lines: int = 0
     unanswered: int = 0
     dropped: dict[str, int] = field(default_factory=lambda: dict.fromkeys(
-        ("no_id", "no_ts", "out_of_window", "duplicate", "bad_spans", "no_session"), 0))
+        ("no_id", "no_ts", "out_of_window", "duplicate", "bad_spans", "no_session", "bad_runs"), 0))
 
 
 def in_window(ts: datetime, since: datetime | None, until: datetime | None) -> bool:
@@ -183,13 +192,120 @@ def invocation_session(inv: dict) -> str | None:
     return inv["spawns"][-1].get("session") if inv["spawns"] else None
 
 
+def variant(agents_config: str | None) -> str:
+    """configs/<variant>/<name>.toml -> "<variant>/<name>"; else the file name."""
+    if not agents_config:
+        return "(none)"
+    p = Path(agents_config)
+    if p.parent.parent.name == "configs":
+        return f"{p.parent.name}/{p.stem}"
+    return p.name
+
+
+def audit_cache_writes(mu: dict) -> tuple[int, int]:
+    """(5-minute, 1-hour) cache-write tokens of a `modelUsage` entry.
+
+    The TTL split when both keys are present and sum to the total; else the
+    total, as 5-minute writes.
+    """
+    total = mu.get("cacheCreationInputTokens") or 0
+    w5 = mu.get("cacheCreationEphemeral5mInputTokens")
+    w1 = mu.get("cacheCreationEphemeral1hInputTokens")
+    if isinstance(w5, int) and isinstance(w1, int) and w5 + w1 == total:
+        return w5, w1
+    return total, 0
+
+
+def _tokens(v) -> int:
+    """A token count: a non-negative integer, 0 when absent; ValueError for anything else."""
+    if v is None:
+        return 0
+    if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+        return v
+    raise ValueError(f"not a token count: {v!r}")
+
+
+def is_cost(v) -> bool:
+    """A run record's `cost_usd` when not null: a finite int or float, not a bool."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _cost(v) -> float | None:
+    return v if is_cost(v) else None
+
+
+def run_usage(native, spawn: dict) -> list[dict] | None:
+    """The usage entries of an `end` record's `native`, or None when it carries no usage.
+
+    ValueError when a `modelUsage` entry is not an object, a token count is
+    malformed, or a Codex `input_tokens` is below its `cached_input_tokens`.
+    """
+    if not isinstance(native, dict):
+        return None
+    model_usage = native.get("modelUsage")
+    if isinstance(model_usage, dict) and model_usage:
+        out = []
+        for key, mu in model_usage.items():
+            if not isinstance(mu, dict):
+                raise ValueError(f"modelUsage entry is not an object: {mu!r}")
+            w5, w1 = audit_cache_writes(mu)
+            model = mu.get("canonicalModel")
+            out.append({"model": model if isinstance(model, str) and model else key,
+                        "input": _tokens(mu.get("inputTokens")),
+                        "cache_write_5m": _tokens(w5), "cache_write_1h": _tokens(w1),
+                        "cache_read": _tokens(mu.get("cacheReadInputTokens")),
+                        "output": _tokens(mu.get("outputTokens")),
+                        "cost_usd": _cost(mu.get("costUSD"))})
+        return out
+    u = native.get("usage")
+    if isinstance(u, dict):
+        cached = _tokens(u.get("cached_input_tokens"))
+        total = _tokens(u.get("input_tokens"))
+        if total < cached:
+            raise ValueError(f"input_tokens {total} below cached_input_tokens {cached}")
+        model = spawn.get("model")
+        return [{"model": model if isinstance(model, str) and model else "?",
+                 "input": total - cached,
+                 "cache_write_5m": _tokens(u.get("cache_write_input_tokens")), "cache_write_1h": 0,
+                 "cache_read": cached, "output": _tokens(u.get("output_tokens")),
+                 "cost_usd": None}]
+    return None
+
+
+def read_trace_index(audit_dir: Path, counts: Counts) -> dict[str, str]:
+    """The variant of each trace in `traces.jsonl`; the first line per trace wins."""
+    variants: dict[str, str] = {}
+    index = audit_dir / "traces.jsonl"
+    if not index.is_file():
+        return variants
+    with index.open("rb") as fh:
+        for raw in fh:
+            if not raw.strip():
+                continue
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                d = None
+            if not isinstance(d, dict):
+                counts.bad_lines += 1
+                continue
+            trace = d.get("trace")
+            if isinstance(trace, str) and trace not in variants:
+                ac = d.get("agents_config")
+                variants[trace] = variant(ac if isinstance(ac, str) else None)
+    return variants
+
+
 def extract_ccc(audit_dir: Path, since: datetime | None, until: datetime | None,
-                counts: Counts) -> list[dict]:
-    """One span per Claude `spawn` record in the audit log."""
+                counts: Counts) -> tuple[list[dict], list[dict]]:
+    """One span per Claude `spawn` record in the audit log, and one run record per
+    `end` record that carries usage and ends in the window."""
     if not audit_dir.is_dir():
         raise ExtractError(f"ccc audit dir is not a directory: {audit_dir}")
     spans: list[dict] = []
+    runs: list[dict] = []
     try:
+        variants = read_trace_index(audit_dir, counts)
         files = sorted(p for p in audit_dir.iterdir()
                        if p.name.endswith(".jsonl") and p.name != "traces.jsonl" and p.is_file())
         for path in files:
@@ -207,24 +323,64 @@ def extract_ccc(audit_dir: Path, since: datetime | None, until: datetime | None,
                     if not isinstance(d.get("inv"), str):
                         continue
                     t = d.get("t")
-                    if t not in ("spawn", "end", "turn", "session"):
+                    if t not in ("start", "spawn", "end", "turn", "session"):
                         continue
                     inv = invs.setdefault(d["inv"], {"spawns": [], "end_ts": None, "end_session": None,
-                                                     "turn_session": None, "session_session": None})
-                    if t == "spawn":
+                                                     "turn_session": None, "session_session": None,
+                                                     "start": None, "end": None})
+                    if t == "start":
+                        inv["start"] = d
+                    elif t == "spawn":
                         inv["spawns"].append(d)
                     elif t == "end":
+                        inv["end"] = d
                         inv["end_ts"] = d.get("ts")
                         inv["end_session"] = d.get("session")
                     elif t == "turn" and d.get("session"):
                         inv["turn_session"] = d["session"]
                     elif t == "session" and d.get("session"):
                         inv["session_session"] = d["session"]
-            for inv in invs.values():
+            for inv_id, inv in invs.items():
                 spans += _invocation_spans(inv, since, until, counts)
+                run = _invocation_run(inv_id, path.stem, inv, variants, since, until, counts)
+                if run is not None:
+                    runs.append(run)
     except OSError as e:
         raise ExtractError(f"cannot read {e.filename or e}: {e.strerror or e}") from e
-    return spans
+    return spans, runs
+
+
+def _str(v) -> str | None:
+    return v if isinstance(v, str) and v else None
+
+
+def _invocation_run(inv_id: str, trace: str, inv: dict, variants: dict[str, str],
+                    since: datetime | None, until: datetime | None, counts: Counts) -> dict | None:
+    end = inv["end"]
+    if end is None:
+        return None
+    sp = inv["spawns"][-1] if inv["spawns"] else {}
+    try:
+        usage, malformed = run_usage(end.get("native"), sp), False
+    except ValueError:
+        usage, malformed = [], True
+    if usage is None:
+        return None
+    ts = parse_utc(end.get("ts")) if isinstance(end.get("ts"), str) else None
+    if ts is None:
+        counts.dropped["bad_runs"] += 1
+        return None
+    if not in_window(ts, since, until):
+        return None
+    if malformed:
+        counts.dropped["bad_runs"] += 1
+        return None
+    st = inv["start"] or {}
+    agent = _str(sp.get("agent")) or _str(st.get("agent")) or f"({_str(st.get('cmd')) or '?'}, no agent)"
+    return {"kind": "run", "inv": inv_id, "trace": trace, "ts": format_ts(ts),
+            "session": _str(invocation_session(inv)) or inv_id, "agent": agent,
+            "variant": variants.get(trace, "(unindexed)"), "profile": _str(sp.get("profile")),
+            "harness": _str(sp.get("harness")) or "?", "cwd": _str(sp.get("cwd")), "usage": usage}
 
 
 def _invocation_spans(inv: dict, since: datetime | None, until: datetime | None,
@@ -291,15 +447,17 @@ def extract(roots: list[Path], ccc_audit: Path | None, brenn: tuple[Path, Path] 
     counts = Counts()
     calls, owner_spans = extract_calls(roots, since, until, counts)
     spans = []
+    runs: list[dict] | None = None
     if ccc_audit is not None:
-        spans += extract_ccc(ccc_audit, since, until, counts)
+        ccc_spans, runs = extract_ccc(ccc_audit, since, until, counts)
+        spans += ccc_spans
     if brenn is not None:
         spans += extract_brenn(*brenn, since, until, counts)
     spans += owner_spans
     trailer = {"kind": "end", "format": FORMAT, "calls": len(calls), "spans": len(spans),
-               "files": counts.files, "vanished": counts.vanished, "bad_lines": counts.bad_lines,
+               "runs": None if runs is None else len(runs), "files": counts.files, "vanished": counts.vanished, "bad_lines": counts.bad_lines,
                "unanswered": counts.unanswered, "dropped": counts.dropped}
-    return calls + spans + [trailer]
+    return calls + spans + (runs or []) + [trailer]
 
 
 def main(argv: list[str] | None = None) -> int:

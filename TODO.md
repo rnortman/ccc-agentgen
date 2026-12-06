@@ -1,19 +1,5 @@
 # TODO
 
-## `agent-usage-ccc-source-is-local-only`
-
-`scripts/agent_usage.py --source ccc`, and `--by-variant` with it, reads
-only the ccc audit log of the machine it runs on, so the report of ccc
-runs by variant, profile and harness, Codex runs included, covers one
-machine; with `--hosts` or `--records` the mode is a usage error. The
-usage records hold nothing it can read: a `span` record carries which
-account a session ran under and when, not a run's tokens. Reporting the
-mode across hosts needs `scripts/usage_extract.py` to emit a record per
-finished ccc run, from the audit log's `end` record — tokens per LLM
-model, cost, variant, profile, harness — which is a new record kind in
-the record format, and needs `--source ccc` to read those records under
-`--hosts` and `--records`, with `host` among its grouping dimensions.
-
 ## `cache-ttl-subagents-and-quota`
 
 Two prompt-cache TTL questions are open. In-process Task subagents follow
@@ -312,6 +298,15 @@ Pricing then has two input shapes, and a field it needs (as `speed` is)
 must be carried in both. Pricing a `Request`, or its token counts, directly
 would leave one shape; which shape the cost model prices is that model's
 design.
+
+## `quality-variant-reexport-shim-for-cycle-retro`
+
+`variant` lives in `scripts/usage_extract.py`, but `scripts/agent_usage.py`
+re-imports it, unused, under an `F401` suppression, only because
+`scripts/cycle_retro.py` (`variant_of`) calls it as `agent_usage.variant`.
+Calling `usage_extract.variant` from `cycle_retro.py` and deleting the
+re-import leaves one home for the name; `tests/test_cycle_retro.py` does not
+reach `agent_usage.variant`.
 
 ## `retro-spend-outside-cycles`
 

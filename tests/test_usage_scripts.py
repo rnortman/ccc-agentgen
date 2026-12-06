@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import importlib
 import json
 import sys
@@ -16,6 +17,9 @@ au = importlib.import_module("agent_usage")
 ct = importlib.import_module("cache_ttl_model")
 cm = importlib.import_module("cost_model")
 uc = importlib.import_module("usage_collect")
+ur = importlib.import_module("usage_records")
+ux = importlib.import_module("usage_extract")
+sl = importlib.import_module("session_log")
 
 MODEL = "claude-opus-5"  # $5 input, $25 output, $0.50 cache read per million
 
@@ -389,9 +393,10 @@ def test_agent_usage_failed_host_fails_the_report(tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("argv, message", [
-    (["--source", "ccc", "--hosts"], "--source ccc reads this machine's ccc audit log only: "
-                                     "not available with --hosts or --records"),
-    (["--source", "ccc", "--by-variant", "--records"], "--source ccc reads this machine's ccc audit log"),
+    (["--source", "ccc", "--hosts", "--audit-dir", "a"], "--audit-dir reads this machine's audit log: "
+                                                         "not available with --hosts or --records"),
+    (["--source", "ccc", "--by-variant", "--records", "--audit-dir", "a"], "--audit-dir reads this machine's"),
+    (["--audit-dir", "a", "--records"], "--audit-dir reads this machine's audit log"),
     (["--by-variant", "--records"], "--by-variant needs --source ccc"),
     (["--hosts", "--records"], "--hosts and --records are two inputs"),
     (["--hosts", "--root", "r"], "--root reads this machine's logs"),
@@ -415,7 +420,7 @@ def test_agent_usage_hosts_file_error_and_bad_manifest(tmp_path, capsys):
     (tmp_path / "manifest.json").write_text("{}")
     assert au.main(["--records", str(tmp_path)], runner) == 1
     out, err = capsys.readouterr()
-    assert out == "" and err == f"agent_usage.py: {tmp_path / 'manifest.json'} is not a format 1 manifest\n"
+    assert out == "" and err == f"agent_usage.py: {tmp_path / 'manifest.json'} is not a format 2 manifest\n"
     assert runner.calls == 0
 
 
@@ -517,7 +522,7 @@ def test_agent_usage_unusable_cost_model_exits_before_scanning(tmp_path, capsys,
     def no_scan(*a, **kw):
         raise AssertionError("scanned")
     monkeypatch.setattr(au, "scan", no_scan)
-    monkeypatch.setattr(au, "scan_ccc", no_scan)
+    monkeypatch.setattr(au, "local_runs", no_scan)
     root = str(tmp_path / "no-such-root")
     path = cost_model_file(tmp_path)
     assert au.main(["--root", root, "--cost-model", str(path), "--window", "five_hour"]) == 1
@@ -555,14 +560,19 @@ def mu(model: str, total: int, w5: int | None = None, w1: int | None = None) -> 
     return d
 
 
-def test_scan_ccc_books_cache_writes_by_ttl(tmp_path):
+def local_ccc(d: Path) -> tuple[dict, dict]:
+    runs = au.local_runs(d, None, None, ux.Counts())
+    return au.tally_runs(runs, au.FIELDS["ccc"], None, None, None)
+
+
+def test_ccc_runs_book_cache_writes_by_ttl(tmp_path):
     d = audit_dir(tmp_path, {
         "split": mu(MODEL, 100, 30, 70),
         "nosplit": mu("m-nosplit", 50),
         "half": mu("m-half", 50, w5=50),
         "badsum": mu("m-badsum", 50, 10, 10),
     })
-    base, unpriced = au.scan_ccc(d, None, None, None)
+    base, unpriced = local_ccc(d)
     got = {k[-1]: (t.cache_write_5m, t.cache_write_1h) for k, t in base.items()}
     assert got == {MODEL: (30, 70), "m-nosplit": (50, 0), "m-half": (50, 0), "m-badsum": (50, 0)}
     assert unpriced == {}
@@ -571,6 +581,242 @@ def test_scan_ccc_books_cache_writes_by_ttl(tmp_path):
     split = base[("impl", "(unindexed)", "p1", "claude", MODEL)]
     assert split.quota == pytest.approx(quota(w5=30, w1=70, read=3, out=2))
     assert split.cost == 0.5
+
+
+def run_rec(inv: str, sec: int, usage: list, *, host: str | None = None, cwd: str | None = "/w",
+            profile: str | None = "p1", harness: str = "claude", session: str = "s1"):
+    return ur.Run(host=host, inv=inv, ts=sl.parse_utc(ts(sec)), session=session, agent="impl",
+                  variant="v/a", profile=profile, harness=harness, cwd=cwd, usage=usage)
+
+
+def use(model: str = MODEL, cost: float | None = 0.5, n: int = 1) -> "ur.RunUsage":
+    return ur.RunUsage(model, n, 2 * n, 3 * n, 4 * n, 5 * n, cost)
+
+
+def test_tally_runs_window_project_and_unpriced():
+    runs = [run_rec("early", 0, [use()]), run_rec("a", 10, [use(), use("m2", None)]),
+            run_rec("b", 20, [use(cost=0.25)], profile=None, cwd="/other", session="s2"),
+            run_rec("late", 30, [use()]), run_rec("codex", 15, [use("gpt", None)], harness="codex")]
+    since, until = sl.parse_utc(ts(10)), sl.parse_utc(ts(30))
+    base, unpriced = au.tally_runs(runs, au.FIELDS["ccc"], since, until, None)
+    assert set(base) == {("impl", "v/a", "p1", "claude", MODEL), ("impl", "v/a", "p1", "claude", "m2"),
+                         ("impl", "v/a", "(ambient)", "claude", MODEL),
+                         ("impl", "v/a", "p1", "codex", "gpt")}
+    t = base[("impl", "v/a", "p1", "claude", MODEL)]
+    assert (t.requests, t.input, t.cache_write_5m, t.cache_write_1h, t.cache_read, t.output, t.cost,
+            t.unpriced_requests, t.sessions) == (1, 1, 2, 3, 4, 5, 0.5, 0, {"s1"})
+    assert base[("impl", "v/a", "p1", "claude", "m2")].unpriced_requests == 1
+    assert unpriced == {"claude:m2": 1, "codex:gpt": 1}
+    base, _ = au.tally_runs(runs, au.FIELDS["ccc"], None, None, "/w")
+    assert ("impl", "v/a", "(ambient)", "claude", MODEL) not in base
+
+
+def test_tally_runs_counts_an_invocation_once_under_its_first_host():
+    runs = [run_rec("i1", 10, [use()], host="h1"), run_rec("i1", 10, [use()], host="h2"),
+            run_rec("i2", 10, [use()], host="h2")]
+    base, _ = au.tally_runs(runs, ["host", "agent", "model"], None, None, None)
+    assert {k: t.requests for k, t in base.items()} == {("h1", "impl", MODEL): 1, ("h2", "impl", MODEL): 1}
+
+
+def test_agent_usage_ccc_local_report(tmp_path, capsys):
+    d = tmp_path / "audit"
+    write(d / "tr1.jsonl", [
+        {"t": "start", "inv": "i1", "cmd": "run"},
+        {"t": "spawn", "inv": "i1", "agent": "impl", "harness": "claude", "profile": "p1", "cwd": "/w"},
+        {"t": "end", "inv": "i1", "ts": ts(5), "session": "s1",
+         "native": {"modelUsage": {"k": mu(MODEL, 10), "k2": {**mu("claude-haiku-4-5", 10), "costUSD": None}}}},
+        {"t": "spawn", "inv": "i2", "agent": "rev", "harness": "codex", "model": "gpt-9", "cwd": "/w"},
+        {"t": "end", "inv": "i2", "ts": ts(6), "native": {"usage": {"input_tokens": 9, "cached_input_tokens": 4}}},
+        {"t": "spawn", "inv": "i3", "agent": "impl", "harness": "claude", "profile": "p1"},
+        {"t": "end", "inv": "i3", "ts": "never", "native": {"modelUsage": {"k": mu(MODEL, 10)}}},
+    ])
+    with (d / "tr1.jsonl").open("a") as fh:
+        fh.write("not json\n")
+    write(d / "traces.jsonl", [{"trace": "tr1", "agents_config": "/r/configs/full/agents.toml"}])
+    assert au.main(["--source", "ccc", "--audit-dir", str(d), "--by-variant", "--csv"]) == 0
+    out, err = capsys.readouterr()
+    got = {tuple(r[:3]): r for r in csv.reader(out.splitlines()[1:])}
+    assert set(got) == {("impl", "full/agents", MODEL), ("impl", "full/agents", "claude-haiku-4-5"),
+                        ("rev", "full/agents", "gpt-9")}
+    assert got[("rev", "full/agents", "gpt-9")][5:7] == ["5", "0"]
+    assert "* rows include runs with no price, left out of cost: claude:claude-haiku-4-5 (1), codex:gpt-9 (1)" in err
+    assert err.endswith("skipped 1 unparseable log lines\n"
+                        "skipped 1 runs whose end record has no usable time or token count\n")
+
+
+def test_agent_usage_ccc_missing_audit_dir_is_exit_1(tmp_path, capsys):
+    assert au.main(["--source", "ccc", "--audit-dir", str(tmp_path / "none")]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and err == f"agent_usage.py: ccc audit dir is not a directory: {tmp_path / 'none'}\n"
+
+
+# agent_usage --source ccc across hosts
+
+
+def ccc_audit(d: Path, prefix: str = "", cwd: str = "/w/proj-a") -> Path:
+    """An audit dir of four finished runs and one launch; `prefix` names the invocations."""
+    write(d / "tr1.jsonl", [
+        {"t": "start", "inv": f"{prefix}i1", "cmd": "run", "prompt": "secret"},
+        {"t": "spawn", "inv": f"{prefix}i1", "agent": "impl", "harness": "claude", "profile": "p1", "cwd": cwd},
+        {"t": "end", "inv": f"{prefix}i1", "ts": ts(5), "session": "s1",
+         "native": {"modelUsage": {"k": mu(MODEL, 10, 4, 6),
+                                   "k2": {**mu("claude-haiku-4-5", 10), "costUSD": None}}}},
+        {"t": "spawn", "inv": f"{prefix}i2", "agent": "rev", "harness": "codex", "model": "gpt-9",
+         "cwd": "/w/proj-b"},
+        {"t": "end", "inv": f"{prefix}i2", "ts": ts(600),
+         "native": {"usage": {"input_tokens": 9, "cached_input_tokens": 4, "output_tokens": 3}}},
+        {"t": "start", "inv": f"{prefix}i4", "cmd": "launch"},
+        {"t": "end", "inv": f"{prefix}i4", "ts": ts(601), "native": None},
+    ])
+    write(d / "tr2.jsonl", [
+        {"t": "spawn", "inv": f"{prefix}i3", "agent": "impl", "harness": "claude", "cwd": cwd},
+        {"t": "end", "inv": f"{prefix}i3", "ts": ts(3700), "session": "s3",
+         "native": {"modelUsage": {"k": {**mu("mystery-model", 20), "costUSD": 1.25}}}},
+        {"t": "spawn", "inv": f"{prefix}i5", "agent": "impl", "harness": "claude", "cwd": cwd},
+        {"t": "end", "inv": f"{prefix}i5", "ts": ts(3800), "session": "s5",
+         "native": {"modelUsage": {"k": mu(MODEL, 7)}}},
+    ])
+    write(d / "traces.jsonl", [{"trace": "tr1", "agents_config": "/r/configs/full/agents.toml"},
+                               {"trace": "tr2"}])
+    return d
+
+
+def ccc_hosts_file(tmp_path: Path, hosts: dict[str, Path | None]) -> Path:
+    """A hosts file of local hosts with no session logs; a None audit dir leaves out `ccc_audit`."""
+    empty = tmp_path / "no-projects"
+    empty.mkdir(exist_ok=True)
+    p = tmp_path / "hosts.toml"
+    p.write_text("".join(f'[hosts.{label}]\nroots = ["{empty}"]\n'
+                         + (f'ccc_audit = "{d}"\n' if d is not None else "")
+                         for label, d in hosts.items()))
+    return p
+
+
+def ccc_gather(tmp_path: Path, hosts: dict[str, Path | None], since=None) -> Path:
+    out = tmp_path / "records"
+    assert uc.collect(uc.load_hosts(ccc_hosts_file(tmp_path, hosts)), out, since, None) == []
+    return out
+
+
+@pytest.mark.parametrize("opts", [
+    [],
+    ["--by-variant"],
+    ["--by", "agent,variant,profile,harness,model"],
+    ["--project", "proj-a"],
+    ["--since", ts(10), "--until", ts(3750)],
+    ["--no-model", "--by-variant"],
+    ["--by", "agent", "--classes"],
+    "cost-model",
+])
+def test_agent_usage_ccc_records_equal_local(tmp_path, capsys, opts):
+    if opts == "cost-model":
+        opts = ["--cost-model", str(cost_model_file(tmp_path))]
+    since = au.parse_date(opts[opts.index("--since") + 1]) if "--since" in opts else None
+    d = ccc_audit(tmp_path / "audit")
+    records = ccc_gather(tmp_path, {"here": d}, since)
+    capsys.readouterr()
+    for csv_opt in ([[]] if "--classes" in opts else [[], ["--csv"]]):
+        code, local, err = run_main(au.main, ["--source", "ccc", "--audit-dir", str(d), *opts, *csv_opt],
+                                    capsys)
+        assert code == 0, err
+        assert local.count("\n") > 2
+        code, gathered, err = run_main(au.main, ["--source", "ccc", "--records", str(records), *opts,
+                                                 *csv_opt], capsys)
+        assert code == 0, err
+        assert gathered == local
+        code, pulled, err = run_main(au.main, ["--source", "ccc", "--hosts", str(tmp_path / "hosts.toml"),
+                                               *opts, *csv_opt], capsys)
+        assert code == 0, err
+        assert pulled == local
+
+
+def test_agent_usage_ccc_records_by_host_adds_the_host(tmp_path, capsys):
+    d = ccc_audit(tmp_path / "audit")
+    records = ccc_gather(tmp_path, {"here": d})
+    capsys.readouterr()
+    by = "agent,variant,profile,harness,model"
+    _code, local, _err = run_main(au.main, ["--source", "ccc", "--audit-dir", str(d), "--by", by, "--csv"],
+                                  capsys)
+    code, gathered, _err = run_main(au.main, ["--source", "ccc", "--records", str(records),
+                                              "--by", f"host,{by}", "--csv"], capsys)
+    assert code == 0
+    assert gathered.splitlines()[0] == "host," + local.splitlines()[0]
+    assert gathered.splitlines()[1:] == ["here," + ln for ln in local.splitlines()[1:]]
+
+
+def test_agent_usage_ccc_two_hosts(tmp_path, capsys):
+    one = ccc_audit(tmp_path / "one", prefix="a-")
+    two = ccc_audit(tmp_path / "two", prefix="b-")
+    # The same invocation on both hosts, as a copied audit dir would leave it.
+    write(two / "tr9.jsonl", [
+        {"t": "spawn", "inv": "a-i1", "agent": "impl", "harness": "claude", "profile": "p1", "cwd": "/w"},
+        {"t": "end", "inv": "a-i1", "ts": ts(5), "session": "s1",
+         "native": {"modelUsage": {"k": mu(MODEL, 10, 4, 6)}}},
+    ])
+    records = ccc_gather(tmp_path, {"one": one, "two": two})
+    capsys.readouterr()
+    code, out, _err = run_main(au.main, ["--source", "ccc", "--records", str(records), "--csv",
+                                         "--by", "agent,model"], capsys)
+    assert code == 0
+    rows = {tuple(r[:2]): r for r in csv.reader(out.splitlines()[1:])}
+    # MODEL: i1 and i5 on each host, the copy of a-i1 counted once.
+    assert rows[("impl", MODEL)][3] == "4"
+    code, out, _err = run_main(au.main, ["--source", "ccc", "--records", str(records), "--csv",
+                                         "--by", "host,agent,model"], capsys)
+    assert out.splitlines()[0].startswith("host,agent,model,sessions,requests")
+    rows = {tuple(r[:3]): r[4] for r in csv.reader(out.splitlines()[1:])}
+    assert rows[("one", "impl", MODEL)] == "2" and rows[("two", "impl", MODEL)] == "2"
+    code, out, _err = run_main(au.main, ["--source", "ccc", "--records", str(records), "--csv",
+                                         "--by", "host", "--host", "two"], capsys)
+    # With host one not selected, the copy of a-i1 is two's.
+    assert [r[:3] for r in csv.reader(out.splitlines()[1:])] == [["two", "4", "6"]]
+
+
+def test_agent_usage_ccc_records_notes(tmp_path, capsys):
+    d = ccc_audit(tmp_path / "audit")
+    write(d / "tr3.jsonl", [
+        {"t": "spawn", "inv": "x", "agent": "impl", "harness": "claude"},
+        {"t": "end", "inv": "x", "ts": "never", "native": {"modelUsage": {"k": mu(MODEL, 1)}}},
+    ])
+    with (d / "tr3.jsonl").open("a") as fh:
+        fh.write("not json\n")
+    records = ccc_gather(tmp_path, {"here": d, "plain": None})
+    capsys.readouterr()
+    code, out, err = run_main(au.main, ["--source", "ccc", "--records", str(records)], capsys)
+    assert code == 0 and out
+    lines = err.splitlines()
+    assert lines[0].startswith("[here] collected ") and lines[0].endswith(", runs from the beginning to then")
+    assert lines[1].startswith("[plain] collected ") and ", runs from " in lines[1]
+    assert ("agent_usage.py: the hosts' extraction skipped 1 unparseable lines "
+            "(session logs and ccc audit logs)") in lines
+    assert "agent_usage.py: the records leave out 1 runs whose end record has no usable time or token count" in lines
+    assert "agent_usage.py: [plain] was collected without a ccc audit directory: no runs" in lines
+    assert "[here] was collected" not in err
+    assert "responses with no time" not in err and "skipped 1 runs" not in err
+    assert "unparseable log lines" not in err
+    code, _out, err = run_main(au.main, ["--records", str(records)], capsys)
+    assert code == 0
+    assert "calls from" in err and "no runs" not in err and "runs whose" not in err
+
+
+def test_agent_usage_ccc_pull_then_report(tmp_path, capsys):
+    d = ccc_audit(tmp_path / "audit")
+    hosts = ccc_hosts_file(tmp_path, {"here": d, "plain": None})
+    code, out, err = run_main(au.main, ["--source", "ccc", "--hosts", str(hosts), "--csv",
+                                        "--by", "host,agent"], capsys)
+    assert code == 0, err
+    assert sorted(r[:2] for r in csv.reader(out.splitlines()[1:])) == [["here", "impl"], ["here", "rev"]]
+    assert "agent_usage.py: [plain] was collected without a ccc audit directory: no runs" in err
+    assert "[here] 0 calls, 0 spans, 4 runs, " in err
+
+
+def test_agent_usage_ccc_failed_host_fails_the_report(tmp_path, capsys):
+    hosts = ccc_hosts_file(tmp_path, {"gamma": tmp_path})
+    runner = FailingRunner()
+    assert au.main(["--source", "ccc", "--hosts", str(hosts)], runner) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "agent_usage.py: no report: the pull failed on gamma; --host selects the other hosts" in err
 
 
 # cache_ttl_model
@@ -1097,5 +1343,5 @@ def test_cache_ttl_hosts_file_error_and_bad_manifest(tmp_path, capsys):
     (tmp_path / "manifest.json").write_text("{}")
     assert ct.main(["--records", str(tmp_path)], runner) == 1
     out, err = capsys.readouterr()
-    assert out == "" and err == f"cache_ttl_model.py: {tmp_path / 'manifest.json'} is not a format 1 manifest\n"
+    assert out == "" and err == f"cache_ttl_model.py: {tmp_path / 'manifest.json'} is not a format 2 manifest\n"
     assert runner.calls == 0

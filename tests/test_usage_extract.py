@@ -128,7 +128,7 @@ def test_window_on_ts_and_drop_counts(tmp_path, capsys):
     assert [r["message_id"] for r in calls(recs)] == ["inside"]
     end = recs[-1]
     assert end["dropped"] == {"no_id": 1, "no_ts": 1, "out_of_window": 2, "duplicate": 0,
-                              "bad_spans": 0, "no_session": 0}
+                              "bad_spans": 0, "no_session": 0, "bad_runs": 0}
     assert end["calls"] == 1
 
 
@@ -167,10 +167,10 @@ def test_trailer_counts(tmp_path, capsys):
     with path.open("a") as fh:
         fh.write('{"type":"assistant","message":{"usage"')
     _, recs, _ = run(capsys, "--root", str(root))
-    assert recs[-1] == {"kind": "end", "format": 1, "calls": 1, "spans": 0, "files": 1,
+    assert recs[-1] == {"kind": "end", "format": 2, "calls": 1, "spans": 0, "runs": None, "files": 1,
                         "vanished": 0, "bad_lines": 1, "unanswered": 2,
                         "dropped": {"no_id": 0, "no_ts": 0, "out_of_window": 0, "duplicate": 0,
-                                    "bad_spans": 0, "no_session": 0}}
+                                    "bad_spans": 0, "no_session": 0, "bad_runs": 0}}
 
 
 def test_since_skips_files_modified_before_it(tmp_path, capsys):
@@ -390,6 +390,208 @@ def test_ccc_audit_not_a_directory_fails(tmp_path, capsys):
     assert "not a directory" in err
 
 
+# ---- run records ------------------------------------------------------------
+
+def claude_usage(**over) -> dict:
+    mu = {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 100,
+          "cacheCreationInputTokens": 30, "cacheCreationEphemeral5mInputTokens": 10,
+          "cacheCreationEphemeral1hInputTokens": 20, "costUSD": 0.25}
+    mu.update(over)
+    return {k: v for k, v in mu.items() if v is not None}
+
+
+def ended(inv: str, sec: int, native, session: str | None = "sess-1", **extra) -> dict:
+    return {**end(inv, sec, session), "native": native, **extra}
+
+
+def ccc_records(tmp_path, capsys, records, *extra, index: list | None = None):
+    d = audit(tmp_path, records)
+    if index is not None:
+        write(d / "traces.jsonl", index)
+    root = tmp_path / "projects"
+    root.mkdir(exist_ok=True)
+    code, recs, err = run(capsys, "--root", str(root), "--ccc-audit", str(d), *extra)
+    assert code == 0, err
+    return recs
+
+
+def ccc_runs(tmp_path, capsys, records, *extra, index: list | None = None):
+    recs = ccc_records(tmp_path, capsys, records, *extra, index=index)
+    return [r for r in recs if r["kind"] == "run"], recs[-1]
+
+
+def entry(model: str, inp: int, w5: int, w1: int, read: int, out: int, cost) -> dict:
+    return {"model": model, "input": inp, "cache_write_5m": w5, "cache_write_1h": w1,
+            "cache_read": read, "output": out, "cost_usd": cost}
+
+
+def test_run_record_of_a_claude_end_with_two_models(tmp_path, capsys):
+    native = {"modelUsage": {
+        "opus-key": claude_usage(canonicalModel=MODEL),
+        "claude-haiku-4-5": claude_usage(costUSD=None, cacheCreationEphemeral1hInputTokens=5),
+    }}
+    got, trailer = ccc_runs(tmp_path, capsys, [
+        {"t": "start", "ts": ts(0), "inv": "i1", "cmd": "run", "agent": "worker"},
+        {**spawn("i1", 1), "agent": "worker", "cwd": "/src/proj"},
+        ended("i1", 100, native)],
+        index=[{"trace": "trace-1", "agents_config": "/x/configs/full/agents.toml"}])
+    assert got == [{
+        "kind": "run", "inv": "i1", "trace": "trace-1", "ts": ts(100), "session": "sess-1",
+        "agent": "worker", "variant": "full/agents", "profile": "team01", "harness": "claude",
+        "cwd": "/src/proj",
+        "usage": [entry(MODEL, 10, 10, 20, 100, 5, 0.25),
+                  entry("claude-haiku-4-5", 10, 30, 0, 100, 5, None)],
+    }]
+    assert trailer["runs"] == 1
+
+
+def test_run_cache_writes_split_by_ttl():
+    assert ux.audit_cache_writes({"cacheCreationInputTokens": 30,
+                                  "cacheCreationEphemeral5mInputTokens": 10,
+                                  "cacheCreationEphemeral1hInputTokens": 20}) == (10, 20)
+    assert ux.audit_cache_writes({"cacheCreationInputTokens": 30,
+                                  "cacheCreationEphemeral5mInputTokens": 10}) == (30, 0)
+    assert ux.audit_cache_writes({"cacheCreationInputTokens": 30,
+                                  "cacheCreationEphemeral5mInputTokens": 10,
+                                  "cacheCreationEphemeral1hInputTokens": 5}) == (30, 0)
+    assert ux.audit_cache_writes({}) == (0, 0)
+
+
+def test_run_record_of_a_codex_end(tmp_path, capsys):
+    usage = {"input_tokens": 1000, "cached_input_tokens": 600, "output_tokens": 50,
+             "cache_write_input_tokens": 7}
+    got, _ = ccc_runs(tmp_path, capsys, [
+        {**spawn("i1", 1, harness="codex"), "model": "gpt-9"}, ended("i1", 100, {"usage": usage}),
+        {**spawn("i2", 101, harness="codex"), "model": None}, ended("i2", 200, {"usage": {}})])
+    assert [(r["harness"], r["usage"]) for r in got] == [
+        ("codex", [entry("gpt-9", 400, 7, 0, 600, 50, None)]),
+        ("codex", [entry("?", 0, 0, 0, 0, 0, None)]),
+    ]
+
+
+def test_end_without_usage_yields_no_run(tmp_path, capsys):
+    got, trailer = ccc_runs(tmp_path, capsys, [
+        spawn("i1", 1), ended("i1", 10, None),
+        spawn("i2", 11), ended("i2", 20, {"modelUsage": {}}),
+        spawn("i3", 21), end("i3", 30)])
+    assert got == [] and trailer["runs"] == 0
+
+
+def test_run_agent_label(tmp_path, capsys):
+    native = {"modelUsage": {MODEL: claude_usage()}}
+    got, _ = ccc_runs(tmp_path, capsys, [
+        {"t": "start", "ts": ts(0), "inv": "a", "cmd": "run", "agent": "from-start"},
+        {**spawn("a", 1), "agent": "from-spawn"}, ended("a", 10, native),
+        {"t": "start", "ts": ts(0), "inv": "b", "cmd": "run", "agent": "from-start"},
+        spawn("b", 11), ended("b", 20, native),
+        {"t": "start", "ts": ts(0), "inv": "c", "cmd": "resume"},
+        spawn("c", 21), ended("c", 30, native),
+        spawn("d", 31), ended("d", 40, native)])
+    assert [r["agent"] for r in got] == ["from-spawn", "from-start", "(resume, no agent)", "(?, no agent)"]
+
+
+def test_run_variant_from_the_trace_index(tmp_path, capsys):
+    native = {"modelUsage": {MODEL: claude_usage()}}
+    d = tmp_path / "audit"
+    write(d / "trace-1.jsonl", [spawn("a", 1), ended("a", 10, native)])
+    write(d / "trace-2.jsonl", [spawn("b", 1), ended("b", 10, native)])
+    write(d / "trace-3.jsonl", [spawn("c", 1), ended("c", 10, native)])
+    write(d / "traces.jsonl", [{"trace": "trace-1", "agents_config": "/r/configs/lite/agents.toml"},
+                               {"trace": "trace-1", "agents_config": "/r/configs/full/agents.toml"},
+                               {"trace": "trace-2"}])
+    with (d / "traces.jsonl").open("a") as fh:
+        fh.write("not json\n")
+    root = tmp_path / "projects"
+    root.mkdir()
+    code, recs, err = run(capsys, "--root", str(root), "--ccc-audit", str(d))
+    assert code == 0, err
+    assert [(r["trace"], r["variant"]) for r in recs if r["kind"] == "run"] == [
+        ("trace-1", "lite/agents"), ("trace-2", "(none)"), ("trace-3", "(unindexed)")]
+    assert recs[-1]["bad_lines"] == 1
+
+
+def test_variant_label():
+    assert ux.variant("/r/configs/full/agents.toml") == "full/agents"
+    assert ux.variant("/r/other/agents.toml") == "agents.toml"
+    assert ux.variant(None) == "(none)" and ux.variant("") == "(none)"
+
+
+def test_run_takes_the_last_spawn(tmp_path, capsys):
+    got, _ = ccc_runs(tmp_path, capsys, [
+        {**spawn("i1", 1), "cwd": "/a"},
+        {**spawn("i1", 50, profile="team02", harness="codex"), "cwd": "/b"},
+        ended("i1", 100, {"modelUsage": {MODEL: claude_usage()}})])
+    assert [(r["profile"], r["harness"], r["cwd"]) for r in got] == [("team02", "codex", "/b")]
+
+
+def test_run_without_spawn_profile_or_cwd(tmp_path, capsys):
+    native = {"modelUsage": {MODEL: claude_usage()}}
+    got, _ = ccc_runs(tmp_path, capsys, [
+        spawn("a", 1, profile=None), ended("a", 10, native),
+        ended("b", 20, native, session=None)])
+    assert [(r["profile"], r["harness"], r["cwd"], r["session"]) for r in got] == [
+        (None, "claude", None, "sess-1"), (None, "?", None, "b")]
+
+
+def test_run_session_is_the_invocation_session(tmp_path, capsys):
+    native = {"modelUsage": {MODEL: claude_usage()}}
+    got, _ = ccc_runs(tmp_path, capsys, [
+        spawn("i1", 1, session="sess-spawn"), turn("i1", "sess-turn"),
+        ended("i1", 10, native, session=None)])
+    assert [r["session"] for r in got] == ["sess-turn"]
+
+
+def test_run_window_is_on_the_end_time(tmp_path, capsys):
+    native = {"modelUsage": {MODEL: claude_usage()}}
+    recs = ccc_records(tmp_path, capsys, [
+        spawn("before", 1, "a"), ended("before", 99, native, "a"),
+        spawn("across", 50, "b"), ended("across", 100, native, "b"),
+        spawn("last", 150, "c"), ended("last", 199, native, "c"),
+        spawn("at-until", 150, "d"), ended("at-until", 200, native, "d"),
+    ], "--since", ts(100), "--until", ts(200))
+    assert [r["inv"] for r in recs if r["kind"] == "run"] == ["across", "last"]
+    assert recs[-1]["runs"] == 2
+    # The run ending at --until is not emitted; its span, which overlaps the window, still is.
+    assert [s["session"] for s in spans(recs, "ccc")] == ["c", "d"]
+
+
+def test_run_with_unparseable_end_time_is_dropped_and_counted(tmp_path, capsys):
+    native = {"modelUsage": {MODEL: claude_usage()}}
+    got, trailer = ccc_runs(tmp_path, capsys, [
+        spawn("a", 1), {**ended("a", 10, native), "ts": "later"},
+        spawn("b", 11), {**ended("b", 20, None), "ts": "later"},
+        spawn("c", 21), ended("c", 30, native)])
+    assert [r["inv"] for r in got] == ["c"]
+    assert trailer["dropped"]["bad_runs"] == 1
+
+
+def test_run_with_a_malformed_token_count_is_dropped_and_counted(tmp_path, capsys):
+    codex = {**spawn("x", 1, harness="codex"), "model": "gpt-9"}
+    got, trailer = ccc_runs(tmp_path, capsys, [
+        spawn("str", 1), ended("str", 10, {"modelUsage": {MODEL: claude_usage(inputTokens="10")}}),
+        spawn("neg", 11), ended("neg", 20, {"modelUsage": {MODEL: claude_usage(outputTokens=-1)}}),
+        spawn("flt", 21), ended("flt", 30, {"modelUsage": {MODEL: claude_usage(
+            cacheCreationInputTokens=3.5, cacheCreationEphemeral5mInputTokens=None)}}),
+        spawn("obj", 31), ended("obj", 40, {"modelUsage": {MODEL: 7}}),
+        {**codex, "inv": "under"}, ended("under", 50, {"usage": {"input_tokens": 5, "cached_input_tokens": 9}}),
+        {**codex, "inv": "late"}, ended("late", 500, {"usage": {"input_tokens": "5"}}),
+        spawn("absent", 51), ended("absent", 60, {"modelUsage": {MODEL: claude_usage(outputTokens=None)}}),
+    ], "--until", ts(100))
+    # An absent count is 0; a run outside the window is not counted.
+    assert [(r["inv"], r["usage"][0]["output"]) for r in got] == [("absent", 0)]
+    assert trailer["dropped"]["bad_runs"] == 5 and trailer["runs"] == 1
+
+
+def test_no_prompt_or_message_text_in_a_run_record(tmp_path, capsys):
+    got, _ = ccc_runs(tmp_path, capsys, [
+        {"t": "start", "ts": ts(0), "inv": "i1", "cmd": "run", "prompt": SECRET},
+        spawn("i1", 1),
+        ended("i1", 10, {"modelUsage": {MODEL: claude_usage()}, "result": SECRET},
+              error=SECRET, warnings=[SECRET])])
+    assert len(got) == 1
+    assert SECRET not in json.dumps(got)
+
+
 
 
 def fake_brenn(tmp_path: Path, lines: list[str], exit_code: int = 0) -> Path:
@@ -523,3 +725,12 @@ def test_runs_as_a_script(tree):
     lines = [json.loads(x) for x in proc.stdout.splitlines()]
     assert len(calls(lines)) == 3
     assert lines[-1]["kind"] == "end" and lines[-1]["calls"] == 3
+
+
+@pytest.mark.parametrize("v, cost", [
+    (0.25, 0.25), (0, 0), (None, None), ("1", None), (True, None),
+    (float("nan"), None), (float("inf"), None), (float("-inf"), None),
+])
+def test_run_usage_cost_is_a_finite_number_or_null(v, cost):
+    [u] = ux.run_usage({"modelUsage": {MODEL: claude_usage(costUSD=v)}}, {})
+    assert u["cost_usd"] == cost

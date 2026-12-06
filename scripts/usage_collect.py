@@ -272,6 +272,22 @@ def stamp(partial: Path, final: Path, label: str) -> dict:
     return trailer
 
 
+def manifest_problem(m, path: Path, *, reader: bool) -> str | None:
+    """Why `m`, parsed from the manifest at `path`, is not a format FORMAT manifest with a
+    `hosts` object; None when it is. `reader` words the other-format message for a script
+    that reads records rather than this collector."""
+    f = m.get("format") if isinstance(m, dict) else None
+    if isinstance(f, int) and not isinstance(f, bool) and f != FORMAT:
+        if reader:
+            return (f"{path} is format {f}; this reader reads format {FORMAT}: "
+                    f"remove {path.parent} and collect again with usage_collect.py")
+        return (f"{path} is format {f}; this collector writes format {FORMAT}: "
+                f"remove {path.parent} and collect again")
+    if not (f == FORMAT and isinstance(m.get("hosts"), dict)):
+        return f"{path} is not a format {FORMAT} manifest"
+    return None
+
+
 def read_manifest(path: Path) -> dict:
     if not path.exists():
         return {"format": FORMAT, "hosts": {}}
@@ -279,8 +295,8 @@ def read_manifest(path: Path) -> dict:
         m = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         raise UsageError(f"cannot read manifest {path}: {e}") from None
-    if not (isinstance(m, dict) and m.get("format") == FORMAT and isinstance(m.get("hosts"), dict)):
-        raise UsageError(f"{path} is not a format {FORMAT} manifest")
+    if (problem := manifest_problem(m, path, reader=False)) is not None:
+        raise UsageError(problem)
     return m
 
 
@@ -328,8 +344,10 @@ def collect(hosts: list[Host], out: Path, since: datetime | None, until: datetim
             "until": format_ts(until), "counts": counts,
         }
         write_atomic(manifest_path, lambda fh: json.dump(manifest, fh, indent=2, sort_keys=True))
-        sys.stderr.write(f"[{host.label}] {counts.get('calls')} calls, {counts.get('spans')} spans,"
-                         f" {counts.get('files')} files, {took:.1f}s\n")
+        runs = counts.get("runs")
+        runs_part = f", {runs} runs" if isinstance(runs, int) else ""
+        sys.stderr.write(f"[{host.label}] {counts.get('calls')} calls, {counts.get('spans')} spans"
+                         f"{runs_part}, {counts.get('files')} files, {took:.1f}s\n")
     return failed
 
 

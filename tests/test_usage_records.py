@@ -46,7 +46,7 @@ def records_dir(tmp_path: Path, hosts: dict[str, tuple[dict, list]]) -> Path:
     for label, (_entry, lines) in hosts.items():
         (d / f"{label}.jsonl").write_text(
             "".join(x if isinstance(x, str) else json.dumps(x) + "\n" for x in lines))
-    manifest = {"format": 1, "hosts": {label: entry for label, (entry, _lines) in hosts.items()}}
+    manifest = {"format": 2, "hosts": {label: entry for label, (entry, _lines) in hosts.items()}}
     (d / "manifest.json").write_text(json.dumps(manifest, sort_keys=True))
     return d
 
@@ -59,7 +59,7 @@ def write_manifest(tmp_path: Path, obj) -> Path:
 
 
 def test_read_manifest_hosts_and_counts(tmp_path):
-    d = write_manifest(tmp_path, {"format": 1, "hosts": {
+    d = write_manifest(tmp_path, {"format": 2, "hosts": {
         "alpha": host_entry(since="2026-11-01T00:00:00Z", counts={"bad_lines": 2}),
         "beta": {"collected": "2026-12-02T00:00:00Z", "since": None, "until": "2026-12-01T00:00:00Z"},
         "gamma": {"collected": "2026-12-02T00:00:00Z", "counts": [1]},
@@ -85,15 +85,15 @@ def test_host_count_is_zero_where_missing_or_not_an_integer():
 @pytest.mark.parametrize("manifest, message", [
     (None, "no manifest"),
     ("{not json", "cannot read manifest"),
-    ([], "is not a format 1 manifest"),
-    ({"format": 2, "hosts": {}}, "is not a format 1 manifest"),
-    ({"format": 1, "hosts": []}, "is not a format 1 manifest"),
-    ({"format": 1, "hosts": {}}, "no host"),
-    ({"format": 1, "hosts": {"a": 1}}, "host 'a' is not an object"),
-    ({"format": 1, "hosts": {"a": {"collected": None}}}, "a: collected is not a time"),
-    ({"format": 1, "hosts": {"a": {"collected": "yesterday"}}}, "a: collected is not a time"),
-    ({"format": 1, "hosts": {"a": host_entry(since="nope")}}, "a: since is not a time"),
-    ({"format": 1, "hosts": {"a": host_entry(until=5)}}, "a: until is not a time"),
+    ([], "is not a format 2 manifest"),
+    ({"format": "2", "hosts": {}}, "is not a format 2 manifest"),
+    ({"format": 2, "hosts": []}, "is not a format 2 manifest"),
+    ({"format": 2, "hosts": {}}, "no host"),
+    ({"format": 2, "hosts": {"a": 1}}, "host 'a' is not an object"),
+    ({"format": 2, "hosts": {"a": {"collected": None}}}, "a: collected is not a time"),
+    ({"format": 2, "hosts": {"a": {"collected": "yesterday"}}}, "a: collected is not a time"),
+    ({"format": 2, "hosts": {"a": host_entry(since="nope")}}, "a: since is not a time"),
+    ({"format": 2, "hosts": {"a": host_entry(until=5)}}, "a: until is not a time"),
 ])
 def test_read_manifest_errors_name_the_manifest(tmp_path, manifest, message):
     d = tmp_path / "records"
@@ -120,6 +120,86 @@ def test_iter_calls_rebuilds_requests_in_label_order(tmp_path):
     assert a1.request == sl.request_from_json(call("a1"))
     assert a1.request.key == ("a1", "req_a1") and a2.request.start is None
     assert list(ur.iter_calls(d, [])) == []
+
+
+def test_iter_calls_skips_run_records(tmp_path):
+    run = {"kind": "run", "inv": "i1", "ts": "not looked at", "usage": "nor this"}
+    d = records_dir(tmp_path, {"alpha": (host_entry(), [run, call("a1"), run])})
+    assert [c.request.message_id for c in ur.iter_calls(d, ["alpha"])] == ["a1"]
+
+
+def run_line(inv: str, **over) -> dict:
+    rec = {"kind": "run", "host": "ignored", "inv": inv, "trace": "t1", "ts": "2026-12-01T10:00:00.000Z",
+           "session": "s1", "agent": "impl", "variant": "full/agents", "profile": "p1",
+           "harness": "claude", "cwd": "/w",
+           "usage": [{"model": MODEL, "input": 1, "cache_write_5m": 2, "cache_write_1h": 3,
+                      "cache_read": 4, "output": 5, "cost_usd": 0.5}]}
+    rec.update(over)
+    return rec
+
+
+def test_iter_runs_in_host_and_file_order(tmp_path):
+    d = records_dir(tmp_path, {
+        "alpha": (host_entry(), [run_line("a1"), call("c1"), {"kind": "span", "session": "s"},
+                                 run_line("a2", profile=None, cwd=None, usage=[])]),
+        "beta": (host_entry(), [run_line("b1", usage=[dict(run_line("x")["usage"][0], cost_usd=None)])]),
+    })
+    got = list(ur.iter_runs(d, ["beta", "alpha"]))
+    assert [(r.host, r.inv) for r in got] == [("beta", "b1"), ("alpha", "a1"), ("alpha", "a2")]
+    b1, a1, a2 = got
+    assert a1 == ur.Run(host="alpha", inv="a1", ts=T0, session="s1", agent="impl", variant="full/agents",
+                        profile="p1", harness="claude", cwd="/w",
+                        usage=[ur.RunUsage(MODEL, 1, 2, 3, 4, 5, 0.5)])
+    assert (a2.profile, a2.cwd, a2.usage) == (None, None, [])
+    assert b1.usage[0].cost_usd is None
+    assert [r.inv for r in ur.Input(d, ur.read_manifest(d)).runs()] == ["a1", "a2", "b1"]
+
+
+@pytest.mark.parametrize("over, message", [
+    ({"inv": 3}, "inv is not a string"),
+    ({"session": None}, "session is not a string"),
+    ({"agent": None}, "agent is not a string"),
+    ({"variant": 1}, "variant is not a string"),
+    ({"harness": None}, "harness is not a string"),
+    ({"profile": 1}, "profile is not a string or null"),
+    ({"cwd": []}, "cwd is not a string or null"),
+    ({"ts": "later"}, "ts is not a time"),
+    ({"ts": None}, "ts is not a time"),
+    ({"usage": {}}, "usage is not a list"),
+    ({"usage": [{"input": 1}]}, "usage[0] has no model"),
+    ({"usage": ["x"]}, "usage[0] has no model"),
+    ({"usage": [dict(run_line("x")["usage"][0], output=-1)]}, "usage[0].output is not a non-negative integer"),
+    ({"usage": [dict(run_line("x")["usage"][0], input=True)]}, "usage[0].input is not a non-negative integer"),
+    ({"usage": [dict(run_line("x")["usage"][0], cache_read=1.5)]},
+     "usage[0].cache_read is not a non-negative integer"),
+    ({"usage": [dict(run_line("x")["usage"][0], cost_usd="1")]}, "usage[0].cost_usd is not a finite number or null"),
+    ({"usage": [dict(run_line("x")["usage"][0], cost_usd=False)]},
+     "usage[0].cost_usd is not a finite number or null"),
+    ({"usage": [dict(run_line("x")["usage"][0], cost_usd=float("nan"))]},
+     "usage[0].cost_usd is not a finite number or null"),
+    ({"usage": [dict(run_line("x")["usage"][0], cost_usd=float("inf"))]},
+     "usage[0].cost_usd is not a finite number or null"),
+])
+def test_iter_runs_malformed_line_names_file_and_line(tmp_path, over, message):
+    d = records_dir(tmp_path, {"alpha": (host_entry(), [call("c1"), dict(run_line("a1"), **over)])})
+    with pytest.raises(ur.RecordsError) as e:
+        list(ur.iter_runs(d, ["alpha"]))
+    assert str(e.value) == f"{d / 'alpha.jsonl'}:2: {message}"
+
+
+def test_iter_runs_unknown_kind_raises(tmp_path):
+    d = records_dir(tmp_path, {"alpha": (host_entry(), [{"kind": "other"}])})
+    with pytest.raises(ur.RecordsError, match="unknown record kind 'other'"):
+        list(ur.iter_runs(d, ["alpha"]))
+
+
+@pytest.mark.parametrize("fmt", [1, 9])
+def test_manifest_of_another_format_says_to_collect_again(tmp_path, fmt):
+    d = write_manifest(tmp_path, {"format": fmt, "hosts": {"a": host_entry()}})
+    with pytest.raises(ur.RecordsError) as e:
+        ur.read_manifest(d)
+    assert str(e.value) == (f"{d / 'manifest.json'} is format {fmt}; this reader reads format 2: "
+                            f"remove {d} and collect again with usage_collect.py")
 
 
 @pytest.mark.parametrize("line, message", [
@@ -282,7 +362,7 @@ def test_extraction_notes(tmp_path, capsys):
     assert capsys.readouterr().err.count("\n") == 1
 
 
-TRAILER = {"kind": "end", "format": 1, "calls": 1, "spans": 0, "files": 1, "vanished": 0,
+TRAILER = {"kind": "end", "format": 2, "calls": 1, "spans": 0, "runs": None, "files": 1, "vanished": 0,
            "bad_lines": 0, "unanswered": 0, "dropped": {"no_ts": 0, "no_id": 0}}
 
 
@@ -357,3 +437,42 @@ def test_pull_hosts_file_errors_run_nothing(tmp_path):
         with ur.open_input(parse(["--hosts", str(hosts), "--host", "zeta"]), None, None, "x", runner):
             pass
     assert runner.calls == []
+
+
+def test_extraction_notes_for_runs(tmp_path, capsys):
+    d = records_dir(tmp_path, {
+        "alpha": (host_entry(counts={"bad_lines": 2, "runs": 3,
+                                     "dropped": {"no_ts": 1, "no_id": 3, "bad_runs": 2}}), []),
+        "beta": (host_entry(counts={"bad_lines": 0, "runs": None, "dropped": {"bad_runs": 0}}), []),
+        "gamma": (host_entry(counts={"runs": 0, "dropped": {"bad_runs": 1}}), []),
+    })
+    with ur.open_input(parse(["--records", str(d)]), None, None, "x", what="runs"):
+        pass
+    err = capsys.readouterr().err.splitlines()
+    assert [ln.split(", ", 1)[1] for ln in err[:3]] == ["runs from the beginning to then"] * 3
+    assert err[3:] == [
+        "x: the hosts' extraction skipped 2 unparseable lines (session logs and ccc audit logs)",
+        "x: the records leave out 3 runs whose end record has no usable time or token count",
+        "x: [beta] was collected without a ccc audit directory: no runs",
+    ]
+    with ur.open_input(parse(["--records", str(d), "--host", "gamma"]), None, None, "x", what="runs"):
+        pass
+    assert capsys.readouterr().err.splitlines()[1:] == [
+        "x: the records leave out 1 runs whose end record has no usable time or token count"]
+    with ur.open_input(parse(["--records", str(d), "--host", "beta"]), None, None, "x"):
+        pass
+    err = capsys.readouterr().err
+    assert "calls from" in err and "no runs" not in err
+
+
+def test_pull_notes_for_runs(tmp_path, capsys):
+    hosts = hosts_toml(tmp_path, ["alpha", "beta"])
+    runner = FakeRunner({"alpha": (0, [run_line("r1"), dict(TRAILER, calls=0, runs=1,
+                                                            dropped={"bad_runs": 2})]),
+                         "beta": (0, [call("b1"), TRAILER])})
+    with ur.open_input(parse(["--hosts", str(hosts)]), None, None, "x", runner, what="runs") as inp:
+        assert [(r.host, r.inv) for r in inp.runs()] == [("alpha", "r1")]
+    err = capsys.readouterr().err
+    assert "x: the records leave out 2 runs whose end record has no usable time or token count\n" in err
+    assert "x: [beta] was collected without a ccc audit directory: no runs\n" in err
+    assert "[alpha] was collected" not in err and "responses" not in err and "collected 20" not in err

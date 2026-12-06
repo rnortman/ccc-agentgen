@@ -264,7 +264,7 @@ def test_fits_quota_dataset_output(tmp_path):
                           "cache_read": 0, "output": 100_000})
     (rec / "h1.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
     (rec / "manifest.json").write_text(json.dumps(
-        {"format": 1, "hosts": {"h1": {"collected": f"{day}T23:00:00.000Z", "since": None, "until": None}}}))
+        {"format": 2, "hosts": {"h1": {"collected": f"{day}T23:00:00.000Z", "since": None, "until": None}}}))
     (tmp_path / "polls").mkdir()
     (tmp_path / "polls" / f"{day}.jsonl").write_text("".join(json.dumps(x) + "\n" for x in polls))
     out = tmp_path / "obs.jsonl"

@@ -10,8 +10,25 @@
   earlier; `--host LABEL` narrows either, and `--by` accepts `host`. A
   failed host is exit 1 with no table. Notes on stderr say what gathered
   records cover and what the extraction left out. `agent_usage.py --source
-  ccc` still reads only this machine's ccc audit log and is a usage error
-  with them. README: **Reports across hosts**.
+  ccc` (and `--by-variant`), which reports ccc agent runs, now works across
+  hosts too: the extractor writes a run record for each finished run in
+  ccc's audit log (`ccc_audit` in the hosts file), reportable by `host`,
+  agent, variant, profile, harness and model, and a run copied to two hosts
+  counts once. `--audit-dir` is a usage error with `--hosts` or
+  `--records`. README: **Reports across hosts**.
+- **Action needed: records gathered before must be collected again.** The
+  record format is now version 2; the collector, `--records` and
+  `scripts/quota_dataset.py` refuse an older directory with a message to
+  remove it and collect again.
+- **Changed: local `agent_usage.py --source ccc` is stricter.** It now reads
+  the audit log through the same extractor, so malformed input is reported
+  instead of silently counted: an `--audit-dir` that is not a directory is
+  exit 1; a Claude entry without a numeric `costUSD` is marked unpriced
+  rather than costed at 0; runs with an unparseable time or a malformed
+  token count are left out and counted on stderr; unparseable log lines
+  join the "skipped N unparseable log lines" count. A trace listed twice in
+  `traces.jsonl` takes its variant from the first line, as ccc does, and
+  `sess` can differ for a run whose `end` record names no session.
 - **New: the usage scripts can report quota beside dollars.**
   `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
   `--cost-model [FILE]` (by default the `cost-model.json` that
