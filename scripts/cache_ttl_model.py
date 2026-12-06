@@ -49,21 +49,19 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
-import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent_usage import (  # noqa: E402
-    iter_projects,
-    parse_date,
-    parse_ts,
-    request_cost,
+from agent_usage import parse_date, request_cost  # noqa: E402
+from session_log import (  # noqa: E402
+    Prev,
+    Request,
+    iter_session_files,
+    read_session_file,
     session_label,
     subagent_label,
 )
@@ -84,126 +82,6 @@ BUCKETS = [  # (label, upper bound in seconds, inclusive)
     (">60m", float("inf")),
 ]
 
-CCC_RE = re.compile(r"(?:^|[\s;&|(/])ccc\s+(run|resume)\b")
-TASK_TOOL_ID_RE = re.compile(r"<tool-use-id>([^<\s]+)</tool-use-id>")
-
-
-@dataclass
-class Req:
-    start: datetime
-    ttl: str | None  # TTL of the request's last cache breakpoint
-    trigger: str  # what the request answered: a tool result, notification, user
-    model: str = "?"
-    usage: dict = field(default_factory=dict)
-    key: tuple[str, str] = ("", "")
-
-    @property
-    def cached(self) -> int:
-        u = self.usage
-        return (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
-
-
-def tool_label(name: str, inp: dict) -> str:
-    if name == "Bash":
-        m = CCC_RE.search(inp.get("command") or "")
-        return f"ccc {m.group(1)}" if m else "Bash"
-    if name in ("Agent", "Task"):
-        return f"Agent({inp.get('subagent_type') or 'default'})"
-    return name
-
-
-def text_of(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "".join(b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text")
-    return ""
-
-
-def read_file(path: Path) -> tuple[list[Req], str | None, str | None, int]:
-    """The file's requests that got a response, in order, plus attribution and the unanswered count."""
-    reqs: list[Req] = []
-    tools: dict[str, str] = {}  # tool_use id -> label
-    file_seen: set[str] = set()
-    pending: Req | None = None
-    trigger = "first"
-    agent_setting = entrypoint = None
-    unanswered = 0
-    with path.open("rb") as fh:
-        for raw in fh:
-            if b'"agent-setting"' in raw:
-                try:
-                    agent_setting = json.loads(raw).get("agentSetting") or agent_setting
-                except ValueError:
-                    pass
-                continue
-            if b'"type":"api-request"' in raw:
-                try:
-                    d = json.loads(raw)
-                except ValueError:
-                    continue
-                ts = parse_ts(d.get("timestamp"))
-                if ts is None:
-                    continue
-                if pending is not None:
-                    unanswered += 1
-                cc = d.get("cacheControl") or []
-                ttl = (cc[-1].get("value") or {}).get("ttl", "5m") if cc else None
-                pending = Req(ts, ttl, trigger, (d.get("params") or {}).get("model") or "?")
-                trigger = "(no new input: retry, continuation)"
-                continue
-            if b'"type":"assistant"' in raw:
-                try:
-                    d = json.loads(raw)
-                except ValueError:
-                    continue
-                msg = d.get("message") or {}
-                if entrypoint is None:
-                    entrypoint = d.get("entrypoint")
-                for b in msg.get("content") or []:
-                    if isinstance(b, dict) and b.get("type") == "tool_use":
-                        tools[b.get("id", "")] = tool_label(b.get("name", "?"), b.get("input") or {})
-                mid = msg.get("id") or ""
-                if not mid or mid in file_seen:
-                    continue
-                file_seen.add(mid)
-                if msg.get("model") == "<synthetic>" or not msg.get("usage") or pending is None:
-                    continue
-                pending.model = msg.get("model") or pending.model
-                pending.usage = msg["usage"]
-                pending.key = (mid, d.get("requestId") or d.get("uuid") or "")
-                reqs.append(pending)
-                pending = None
-                continue
-            if b'"type":"user"' in raw:
-                try:
-                    d = json.loads(raw)
-                except ValueError:
-                    continue
-                if d.get("type") != "user" or d.get("isMeta"):
-                    continue
-                if entrypoint is None:
-                    entrypoint = d.get("entrypoint")
-                content = (d.get("message") or {}).get("content")
-                results = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"] \
-                    if isinstance(content, list) else []
-                if results:
-                    names = sorted({tools.get(b.get("tool_use_id", ""), "?") for b in results})
-                    trigger = "tool: " + ", ".join(names)
-                    continue
-                text = text_of(content).lstrip()
-                if text.startswith("<task-notification>"):
-                    m = TASK_TOOL_ID_RE.search(text)
-                    trigger = "bg done: " + (tools.get(m.group(1), "?") if m else "?")
-                elif text.startswith(("<command-", "<local-command")):
-                    continue
-                elif text:
-                    trigger = "user message"
-    if pending is not None:
-        unanswered += 1
-    return reqs, agent_setting, entrypoint, unanswered
-
-
 @dataclass
 class Row:
     requests: int = 0
@@ -222,7 +100,7 @@ class Cause:
     saved_by_1h: float = 0.0  # 5-minute (pessimistic) cost minus 1-hour cost
 
 
-def counterfactual(req: Req, prev: Req | None, shared: int, cutoff: float, write_ttl: str) -> dict:
+def counterfactual(req: Request, prev: Prev | None, shared: int, cutoff: float, write_ttl: str) -> dict:
     """req's usage as it would have been under a TTL whose hit cutoff is `cutoff` seconds."""
     u = req.usage
     read = u.get("cache_read_input_tokens") or 0
@@ -261,30 +139,21 @@ def run(args) -> tuple[dict, dict, dict]:
     seen: set[tuple[str, str]] = set()
     roots = args.root or [Path.home() / ".claude" / "projects"]
     since_epoch = args.since.timestamp() if args.since else None
-    files: list[tuple[Path, str | None]] = []
-    for proj in iter_projects(roots, args.project):
-        files += [(f, None) for f in proj.glob("*.jsonl")]
-        files += [(f, subagent_label(f)) for f in proj.glob("*/subagents/*.jsonl")]
-    for path, label in files:
-        if since_epoch and path.stat().st_mtime < since_epoch:
-            continue
-        reqs, agent_setting, entrypoint, unanswered = read_file(path)
+    for path, _project, _session, is_subagent in iter_session_files(roots, args.project, since_epoch):
+        sf = read_session_file(path)
         stats["files"] += 1
-        stats["unanswered"] += unanswered
-        agent = label or session_label(agent_setting, entrypoint)
-        last: dict[str, Req] = {}  # model -> previous request in the chain
-        shared: dict[str, int] = {}  # model -> reads on the chain's first request
-        for req in reqs:
-            prev = last.get(req.model)
-            if prev is None:
-                shared[req.model] = req.usage.get("cache_read_input_tokens") or 0
-            last[req.model] = req
+        stats["unanswered"] += sf.unanswered
+        agent = subagent_label(path) if is_subagent else session_label(sf.agent_setting, sf.entrypoint)
+        for req in sf.requests:
+            if req.start is None:
+                continue  # its api-request is not in this file: no send time, not in a chain
+            prev = req.prev
             if req.key[0] and req.key in seen:
                 continue  # a resumed session's copy of a response counted elsewhere
             seen.add(req.key)
             if (args.since and req.start < args.since) or (args.until and req.start >= args.until):
                 continue
-            s = shared[req.model]
+            s = req.shared_read
             actual = request_cost(req.model, req.usage)
             lo = request_cost(req.model, counterfactual(req, prev, s, CUT_5M_LO, "5m"))
             hi = request_cost(req.model, counterfactual(req, prev, s, CUT_5M_HI, "5m"))
