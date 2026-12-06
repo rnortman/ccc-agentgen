@@ -132,6 +132,25 @@ it; if none are, say so where the **Usage records across hosts** section of
 `README.md` lists the manifest's counts ("requests never answered"), which
 carry the trailer's `unanswered`.
 
+Findings of 2026-12-06 (a read-only probe of every session file modified
+since 2026-11-29T14:48Z, on the brenn host and on the local ccc/interactive
+host): no unanswered request's `id` is the `requestRef` of a response in any
+other file, and 6 of about 1,050 sit in subagent files, so they are not
+responses logged elsewhere (subagents included). They are main-thread
+requests (`querySource` `sdk` or `repl_main_thread`), followed by one of: the
+end of the session (`last-prompt`) with no response, the commonest kind on
+the brenn host, a request cancelled or killed in flight; an immediate
+further `api-request`, a retry; or, on the local host, a `system`
+`api_error` (503, 529) or a `<synthetic>` assistant line ("You've hit your
+weekly / 5-hour / Fable limit", "Credit balance is too low"). On the brenn
+host about 570 of its 683 predate the window and are counted only because
+their files changed since; about 108 fall inside it, against about 1,570
+calls. Refused and failed requests are presumably no consumption; whether a
+request cancelled mid-stream costs quota is still unknown, and bounded: the
+quota fit leaves about 0.6 points of rise without logged tokens over the
+week of 2026-11-29. Left to settle: whether the cancelled kind is worth
+carrying, and the README sentence either way.
+
 ## `freeform-worker-mcp-reach`
 
 The `freeform` variant's two unrestricted workers (`worker`, `worker-high`)
