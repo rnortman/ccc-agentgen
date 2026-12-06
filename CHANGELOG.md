@@ -12,15 +12,17 @@
   records cover and what the extraction left out. `agent_usage.py --source
   ccc` still reads only this machine's ccc audit log and is a usage error
   with them. README: **Reports across hosts**.
-- **New: the usage scripts can report quota instead of dollars.**
+- **New: the usage scripts can report quota beside dollars.**
   `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
   `--cost-model [FILE]` (by default the `cost-model.json` that
   `scripts/quota_fit.py` writes, see the next entry) and `--window KEY`
   (default `seven_day`), and then report percent of a seat's quota for that
-  window. `agent_usage.py` adds `quota %` and `uncost` (tokens the cost model
-  cannot price) columns beside `cost $` and ranks rows by quota;
-  `cache_ttl_model.py` compares the 5-minute and 1-hour cache TTLs in quota
-  terms, for the models the cost model prices both cache writes for. Tokens
+  window as well. `agent_usage.py` adds `quota %` and `uncost` (tokens the
+  cost model cannot price) columns beside `cost $` and ranks rows by quota;
+  `cache_ttl_model.py` compares the 5-minute and 1-hour cache TTLs at list
+  price and, for the LLM models the cost model has both cache-write
+  coefficients and a read coefficient for, in quota as well: a second table
+  with the same rows, a `1h saved %` column and six more CSV columns. Tokens
   left uncosted are listed on stderr, and an unusable cost-model file is an
   error (exit 1). Without `--cost-model` the output is unchanged, except
   that `cache_ttl_model.py` now shows `-` rather than `unclear` for a row

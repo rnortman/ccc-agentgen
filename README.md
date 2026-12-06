@@ -1189,9 +1189,10 @@ quota weights one-hour cache writes against five-minute ones is what a
 fitted cost model ([Quota cost model](#quota-cost-model)) says for each LLM
 model it has both write coefficients for, and
 `scripts/cache_ttl_model.py --cost-model --by agent,model` replays the logs
-under it. For a model without both, the question is open: to measure it, run
-the same workload once with `CCC_CACHE_TTL_ALL=1h` and once without, and
-compare how far the usage meter moves. To re-decide a role from later logs,
+under it, printing the quota verdict beside the list-price one. For a model
+without both, the question is open: to measure it, run the same workload
+once with `CCC_CACHE_TTL_ALL=1h` and once without, and compare how far the
+usage meter moves. To re-decide a role from later logs,
 run `scripts/cache_ttl_model.py --by agent,model`: a role with almost no
 gaps of 5 to 60 minutes between requests is better on `5m`.
 
@@ -1581,21 +1582,29 @@ at least one resample converged.
 **Using the cost model.** `scripts/agent_usage.py` and
 `scripts/cache_ttl_model.py` take `--cost-model [FILE]` (without a value,
 the `cost-model.json` above) and `--window KEY` (default `seven_day`; a
-usage error without `--cost-model`). Their figures are then quota: percent
-of the stated tier's seat quota for that window, whatever login the usage
-ran under, and a caption above the table names the cost model (on stderr
-with `--csv`). Tokens the cost model does not cost, by the rule above, are
-in no figure and are listed on stderr by model and category.
+usage error without `--cost-model`). Both then show quota figures beside
+their dollar figures: percent of the stated tier's seat quota for that
+window, whatever login the usage ran under. A caption names the cost model,
+above the table in `agent_usage.py`, above the quota table in
+`cache_ttl_model.py`, and on stderr with `--csv`. Tokens the cost model
+does not cost, by the rule above, are in no quota figure and are listed on
+stderr by model and category.
 
 - `agent_usage.py` keeps its `cost $` column and adds `quota %` and
   `uncost` (the row's uncosted tokens); rows are ordered, and `share` and
   `pool%` computed, by quota. `--source ccc` costs ccc's audit log too,
   with one-hour cache writes booked as such.
-- `cache_ttl_model.py` shows quota in place of dollars. It compares the two
-  TTLs on a request only when the request's model has coefficients for
-  five-minute writes, one-hour writes and reads; other requests are counted
-  in `reqs`, left out of every cost figure, and their row's verdict is
-  marked `*`.
+- `cache_ttl_model.py` prints its list-price table as without the option,
+  then a second table giving the same comparison in quota, with the same
+  rows in the same order (by list price); the causes table gains a `1h
+  saved %` column, and the CSV gains `actual_percent`, `ttl_1h_percent`,
+  `ttl_5m_optimistic_percent`, `ttl_5m_pessimistic_percent`,
+  `best_percent` and `left_out_requests`. Quota covers a request only when
+  its model has coefficients for five-minute writes, one-hour writes and
+  reads; other requests are in the dollar figures only, and their row's
+  quota verdict (or causes entry's `1h saved %`) is marked `*`. The two
+  verdicts of such a row are drawn from different requests; `--by
+  agent,model` gives rows on which both measures cover the same requests.
 
 Fast mode is not in the cost model: a fast request is costed like any
 other. A cost-model file that is missing, unreadable or not a usable cost

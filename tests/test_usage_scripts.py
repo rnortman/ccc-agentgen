@@ -620,16 +620,24 @@ def test_cache_ttl_gap_buckets(ttl_tree):
     assert rows[("misser", MODEL)].requests == 2  # the unpaired response has no send time
 
 
+def costs(*figures, left_out=0) -> tuple:
+    """(actual, cf_1h, cf_5m_lo, cf_5m_hi, left_out), approximately."""
+    return tuple(pytest.approx(f) for f in figures) + (left_out,)
+
+
+def sums(c) -> tuple:
+    return (c.actual, c.cf_1h, c.cf_5m_lo, c.cf_5m_hi, c.left_out)
+
+
 def test_cache_ttl_costs_of_a_hit_beyond_the_5_minute_cutoff(ttl_tree):
     rows, _causes, _stats = ct.run(ttl_args(ttl_tree))
     r = rows[("hitter", MODEL)]
     first_1h, first_5m = cost(inp=10, w1=1000, out=10), cost(inp=10, w5=1000, out=10)
     hit = cost(inp=10, read=1000, w1=100, out=10)
     hit_as_5m_miss = cost(inp=10, w5=1100, out=10)
-    assert r.actual == pytest.approx(first_1h + hit)
-    assert r.cf_1h == pytest.approx(first_1h + hit)
-    assert r.cf_5m_lo == pytest.approx(first_5m + hit_as_5m_miss)
-    assert r.cf_5m_hi == pytest.approx(first_5m + hit_as_5m_miss)
+    assert sums(r.usd) == costs(first_1h + hit, first_1h + hit, first_5m + hit_as_5m_miss,
+                                first_5m + hit_as_5m_miss)
+    assert r.quota == ct.Costs()
 
 
 def test_cache_ttl_costs_of_a_ttl_caused_miss(ttl_tree):
@@ -638,17 +646,41 @@ def test_cache_ttl_costs_of_a_ttl_caused_miss(ttl_tree):
     first_1h, first_5m = cost(inp=10, w1=1000, out=10), cost(inp=10, w5=1000, out=10)
     miss = cost(inp=10, w5=1000, out=10)
     miss_as_1h_hit = cost(inp=10, read=1000, out=10)
-    assert r.actual == pytest.approx(first_5m + miss)
-    assert r.cf_5m_lo == pytest.approx(first_5m + miss)
-    assert r.cf_5m_hi == pytest.approx(first_5m + miss)
-    assert r.cf_1h == pytest.approx(first_1h + miss_as_1h_hit)
+    assert sums(r.usd) == costs(first_5m + miss, first_1h + miss_as_1h_hit, first_5m + miss, first_5m + miss)
+    assert r.quota == ct.Costs()
+
+
+def test_cache_ttl_costs_of_a_hit_between_the_5_minute_cutoffs(tmp_path):
+    # A hit 310 s after a 1-hour write: a miss under the pessimistic 5-minute
+    # cutoff, a hit under the optimistic one.
+    root = tmp_path / "projects"
+    write(root / "p" / "edge.jsonl", [
+        setting("edger"),
+        api(0), resp("e1", 5, w1=1000),
+        {"type": "user", "message": {"content": "next please"}},
+        api(310), resp("e2", 315, read=1000, w1=100),
+    ])
+    rows, causes, _stats = ct.run(ttl_args(root))
+    r = rows[("edger", MODEL)]
+    assert dict(r.buckets) == {"first": 1, "~5m": 1}
+    first_1h, first_5m = cost(inp=10, w1=1000, out=10), cost(inp=10, w5=1000, out=10)
+    hit = cost(inp=10, read=1000, w1=100, out=10)
+    hit_as_5m_miss = cost(inp=10, w5=1100, out=10)
+    hit_as_5m_hit = cost(inp=10, read=1000, w5=100, out=10)
+    assert sums(r.usd) == costs(first_1h + hit, first_1h + hit, first_5m + hit_as_5m_miss,
+                                first_5m + hit_as_5m_hit)
+    assert r.usd.cf_5m_hi < r.usd.cf_1h < r.usd.cf_5m_lo
+    assert ct.verdict(r.requests, r.usd) == "unclear"
+    c = causes[("edger", "user message")]
+    assert c.saved_usd == pytest.approx(hit_as_5m_miss - hit)
 
 
 def test_cache_ttl_causes_and_stats(ttl_tree):
     _rows, causes, stats = ct.run(ttl_args(ttl_tree))
     hit = causes[("hitter", "tool: Bash")]
     assert (hit.n, hit.gaps) == (1, [600.0])
-    assert hit.saved_by_1h == pytest.approx(cost(inp=10, w5=1100, out=10) - cost(inp=10, read=1000, w1=100, out=10))
+    assert hit.saved_usd == pytest.approx(cost(inp=10, w5=1100, out=10) - cost(inp=10, read=1000, w1=100, out=10))
+    assert (hit.saved_quota, hit.quota_left_out) == (0, 0)
     miss = causes[("misser", "user message")]
     assert miss.n == 1
     assert stats == {"files": 3, "unanswered": 1, "left_out": {}, "uncosted_tokens": {}}
@@ -669,18 +701,23 @@ def test_cache_ttl_costs_by_cost_model(ttl_tree, tmp_path):
     first_1h, first_5m = quota(inp=10, w1=1000, out=10), quota(inp=10, w5=1000, out=10)
     hit = quota(inp=10, read=1000, w1=100, out=10)
     hit_as_5m_miss = quota(inp=10, w5=1100, out=10)
-    assert r.actual == pytest.approx(first_1h + hit)
-    assert r.cf_1h == pytest.approx(first_1h + hit)
-    assert r.cf_5m_lo == pytest.approx(first_5m + hit_as_5m_miss)
-    assert r.cf_5m_hi == pytest.approx(first_5m + hit_as_5m_miss)
+    assert sums(r.quota) == costs(first_1h + hit, first_1h + hit, first_5m + hit_as_5m_miss,
+                                  first_5m + hit_as_5m_miss)
+    usd_first_1h, usd_first_5m = cost(inp=10, w1=1000, out=10), cost(inp=10, w5=1000, out=10)
+    usd_hit, usd_hit_as_5m_miss = cost(inp=10, read=1000, w1=100, out=10), cost(inp=10, w5=1100, out=10)
+    assert sums(r.usd) == costs(usd_first_1h + usd_hit, usd_first_1h + usd_hit,
+                                usd_first_5m + usd_hit_as_5m_miss, usd_first_5m + usd_hit_as_5m_miss)
     m = rows[("misser", MODEL)]
-    assert m.cf_1h == pytest.approx(first_1h + quota(inp=10, read=1000, out=10))
-    assert m.cf_5m_lo == pytest.approx(2 * first_5m)
-    assert causes[("hitter", "tool: Bash")].saved_by_1h == pytest.approx(hit_as_5m_miss - hit)
+    assert m.quota.cf_1h == pytest.approx(first_1h + quota(inp=10, read=1000, out=10))
+    assert m.quota.cf_5m_lo == pytest.approx(2 * first_5m)
+    c = causes[("hitter", "tool: Bash")]
+    assert c.saved_quota == pytest.approx(hit_as_5m_miss - hit)
+    assert c.saved_usd == pytest.approx(usd_hit_as_5m_miss - usd_hit)
+    assert c.quota_left_out == 0
     # Eight costed requests with 10 input tokens each, which COEF does not cost.
     assert stats["uncosted_tokens"] == {(MODEL, "input"): 80}
     assert stats["left_out"] == {}
-    assert all(row.unpriced == 0 for row in rows.values())
+    assert all(row.quota.left_out == row.usd.left_out == 0 for row in rows.values())
 
 
 def test_cache_ttl_cost_model_without_a_ttl_coefficient_leaves_requests_out(ttl_tree, tmp_path):
@@ -688,16 +725,24 @@ def test_cache_ttl_cost_model_without_a_ttl_coefficient_leaves_requests_out(ttl_
     rows, causes, stats = ct.run(ttl_args(ttl_tree), cw)
     assert stats["left_out"] == {MODEL: 8}
     assert stats["uncosted_tokens"] == {}
-    assert causes == {}
     r = rows[("hitter", MODEL)]
-    assert (r.requests, r.unpriced, r.actual, r.cf_1h, r.cf_5m_lo, r.cf_5m_hi) == (2, 2, 0, 0, 0, 0)
+    assert r.requests == 2
+    assert r.quota == ct.Costs(left_out=2)
+    assert ct.verdict(r.requests, r.quota) == "-"
+    assert r.usd.left_out == 0 and r.usd.actual > 0
+    assert ct.verdict(r.requests, r.usd) == "1h"
     assert dict(r.buckets) == {"first": 1, "5-60m": 1}
-    assert ct.verdict(r) == "-"
+    _rows, usd_causes, _stats = ct.run(ttl_args(ttl_tree))
+    assert set(causes) == set(usd_causes) and causes
+    for key, c in causes.items():
+        assert c.saved_quota == 0 and c.quota_left_out == c.n
+        assert c.saved_usd == pytest.approx(usd_causes[key].saved_usd)
 
 
 def test_cache_ttl_verdict_of_a_row_with_nothing_costed():
-    assert ct.verdict(ct.Row(requests=3, unpriced=3)) == "-"
-    assert ct.verdict(ct.Row(requests=3, unpriced=2, cf_1h=1.0, cf_5m_lo=2.0, cf_5m_hi=2.0)) == "1h"
+    assert ct.verdict(3, ct.Costs(left_out=3)) == "-"
+    assert ct.verdict(3, ct.Costs(left_out=2, cf_1h=1.0, cf_5m_lo=2.0, cf_5m_hi=2.0)) == "1h"
+    assert ct.verdict(3, ct.Costs(cf_1h=3.0, cf_5m_lo=2.0, cf_5m_hi=2.0)) == "5m"
 
 
 def test_cache_ttl_tables_with_cost_model(ttl_tree, tmp_path, capsys):
@@ -706,25 +751,39 @@ def test_cache_ttl_tables_with_cost_model(ttl_tree, tmp_path, capsys):
     path = cost_model_file(tmp_path)
     cw = cm.load(path)
     rows, causes, stats = ct.run(ttl_args(ttl_tree, by=["agent"]), cw)
+    ct.print_tables(rows, causes, stats, ["agent"], 5)
+    plain = capsys.readouterr().out.splitlines()
+    plain = plain[:next(i for i, ln in enumerate(plain) if ln.startswith("TOTAL")) + 1]
     ct.print_tables(rows, causes, stats, ["agent"], 5, cw)
     out, err = capsys.readouterr()
     lines = out.splitlines()
-    assert lines[0] == cw.caption()
-    assert lines[1].startswith("Requests by start-to-start gap")
-    hdr = next(ln for ln in lines if ln.startswith("agent "))
+    n = len(plain)
+    assert lines[:n] == plain
+    assert lines[n:n + 4] == ["", cw.caption(), ct.QUOTA_INTRO, ""]
+    hdr = lines[n + 4]
+    assert hdr.startswith("agent ")
     assert "actual %" in hdr and "1h %" in hdr and "5m % (range)" in hdr and "$" not in hdr
-    hitter = next(ln for ln in lines if ln.startswith("hitter "))
+    end = lines.index("", n + 4)
+    quota_rows = [ln for ln in lines[n + 6:end] if not ln.startswith("-")]
+    labels = [ln.split()[0] for ln in plain[3:] if not ln.startswith("-")]
+    assert [ln.split()[0] for ln in quota_rows] == labels
+    hitter = next(ln for ln in quota_rows if ln.startswith("hitter "))
     first_1h, hit = quota(w1=1000, out=10), quota(read=1000, w1=100, out=10)
     assert f"{first_1h + hit:.3f}" in hitter
     assert hitter.endswith("*")
-    misser = next(ln for ln in lines if ln.startswith("misser "))
+    misser = next(ln for ln in quota_rows if ln.startswith("misser "))
     assert not misser.endswith("*")
-    assert "1h saved %" in out
+    total = quota_rows[-1].split()
+    assert total[0] == "TOTAL"
+    assert total[1] == f"{sum(r.quota.actual for r in rows.values()):.3f}"
+    assert total[2] == f"{sum(r.quota.cf_1h for r in rows.values()):.3f}"
+    assert total[-1] in ("1h*", "5m*", "unclear*")
+    assert "1h saved $  1h saved %" in out
     assert ("1 requests on models the cost model cannot compare (no coefficient for 5-minute writes, "
-            f"1-hour writes or reads) are counted in reqs but not in cost: {other} (1)") in err
-    assert ("tokens in categories the cost model does not cost are in no figure and are the same "
+            f"1-hour writes or reads) are counted in reqs but not in the quota figures: {other} (1)") in err
+    assert ("tokens in categories the cost model does not cost are in no quota figure and are the same "
             f"under every TTL: {MODEL} input 80") in err
-    assert "unpriced models" not in err
+    assert "1 requests on unpriced models are counted in reqs but not in cost." in err
 
 
 def test_cache_ttl_tables_without_cost_model(ttl_tree, capsys):
@@ -744,12 +803,17 @@ def test_cache_ttl_tables_without_cost_model(ttl_tree, capsys):
 def test_cache_ttl_csv_with_cost_model(ttl_tree, tmp_path, capsys):
     cw = cm.load(cost_model_file(tmp_path, coef={"cache_read": None}))
     rows, _causes, _stats = ct.run(ttl_args(ttl_tree), cw)
+    ct.write_csv(rows, ["agent", "model"])
+    plain = capsys.readouterr().out.splitlines()
     ct.write_csv(rows, ["agent", "model"], cw)
     out, err = capsys.readouterr()
     assert err.strip() == cw.caption()
-    header, *body = out.splitlines()
+    lines = out.splitlines()
+    assert len(lines) == len(plain)
+    assert all(ln.startswith(p + ",") for ln, p in zip(lines, plain))
+    header, *body = lines
     assert header.split(",")[-6:] == ["actual_percent", "ttl_1h_percent", "ttl_5m_optimistic_percent",
-                                      "ttl_5m_pessimistic_percent", "best", "left_out_requests"]
+                                      "ttl_5m_pessimistic_percent", "best_percent", "left_out_requests"]
     hitter = next(row.split(",") for row in body if row.startswith("hitter,"))
     assert hitter[-2:] == ["-", "2"]
 
@@ -758,11 +822,13 @@ def test_cache_ttl_main_with_cost_model(ttl_tree, tmp_path, capsys):
     path = cost_model_file(tmp_path)
     assert ct.main(["--root", str(ttl_tree), "--cost-model", str(path), "--by", "agent,model"]) == 0
     out, _err = capsys.readouterr()
-    assert out.splitlines()[0].startswith("quota %: percent of a premium seat's seven_day quota")
-    assert "actual %" in out
+    lines = out.splitlines()
+    assert lines[0].startswith("Requests by start-to-start gap")
+    assert any(ln.startswith("quota %: percent of a premium seat's seven_day quota") for ln in lines)
+    assert "actual $" in out and "actual %" in out
     assert ct.main(["--root", str(ttl_tree), "--cost-model", str(path), "--csv"]) == 0
     out, err = capsys.readouterr()
-    assert "actual_percent" in out and "quota %" in err
+    assert "actual_usd" in out and "actual_percent" in out and "quota %" in err
 
 
 def test_cache_ttl_main_csv_lists_what_cost_leaves_out(ttl_tree, tmp_path, capsys):
@@ -771,10 +837,100 @@ def test_cache_ttl_main_csv_lists_what_cost_leaves_out(ttl_tree, tmp_path, capsy
     path = cost_model_file(tmp_path)
     assert ct.main(["--root", str(ttl_tree), "--cost-model", str(path), "--csv"]) == 0
     _out, err = capsys.readouterr()
-    assert f"are counted in reqs but not in cost: {other} (1)" in err
-    assert f"under every TTL: {MODEL} input 80" in err
+    assert f"are counted in reqs but not in the quota figures: {other} (1)" in err
+    assert f"are in no quota figure and are the same under every TTL: {MODEL} input 80" in err
+    assert "unpriced models" not in err
     assert ct.main(["--root", str(ttl_tree), "--csv"]) == 0
     assert capsys.readouterr().err == ""
+
+
+def test_cache_ttl_measures_disagree(tmp_path, capsys):
+    root = tmp_path / "projects"
+    # Requests a minute apart: list price favours 5-minute writes, this cost
+    # model's 1-hour write coefficient is below its 5-minute one.
+    write(root / "p" / "fast.jsonl", [
+        setting("fast"),
+        api(0), resp("f1", 5, w1=1000),
+        api(60), resp("f2", 65, read=1000, w1=100),
+    ])
+    path = cost_model_file(tmp_path, coef={"cache_write_1h": 1.0})
+    cw = cm.load(path)
+    rows, causes, stats = ct.run(ttl_args(root, by=["agent"]), cw)
+    r = rows[("fast",)]
+    assert (ct.verdict(r.requests, r.usd), ct.verdict(r.requests, r.quota)) == ("5m", "1h")
+    ct.print_tables(rows, causes, stats, ["agent"], 5, cw)
+    fast = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("fast ")]
+    assert [ln.split()[-1] for ln in fast] == ["5m", "1h"]
+    ct.write_csv(rows, ["agent"], cw)
+    header, row = capsys.readouterr().out.splitlines()
+    got = dict(zip(header.split(","), row.split(",")))
+    assert (got["best"], got["best_percent"]) == ("5m", "1h")
+
+
+def test_cache_ttl_rows_in_dollar_order(tmp_path, capsys):
+    root = tmp_path / "projects"
+    # Input is dear at list price and uncosted by COEF; reads the other way.
+    write(root / "p" / "a.jsonl", [setting("inputs"), api(0), resp("a1", 5, inp=100_000)])
+    write(root / "p" / "b.jsonl", [setting("reads"), api(0), resp("b1", 5, read=10_000)])
+    cw = cm.load(cost_model_file(tmp_path))
+    rows, causes, stats = ct.run(ttl_args(root, by=["agent"]), cw)
+    a, b = rows[("inputs",)], rows[("reads",)]
+    assert a.usd.actual > b.usd.actual and a.quota.actual < b.quota.actual
+    ct.print_tables(rows, causes, stats, ["agent"], 0, cw)
+    labels = [ln.split()[0] for ln in capsys.readouterr().out.splitlines() if ln.startswith(("inputs ", "reads "))]
+    assert labels == ["inputs", "reads", "inputs", "reads"]
+    ct.write_csv(rows, ["agent"], cw)
+    assert [ln.split(",")[0] for ln in capsys.readouterr().out.splitlines()[1:]] == ["inputs", "reads"]
+
+
+def test_cache_ttl_cause_partly_compared(tmp_path, capsys):
+    root = tmp_path / "projects"
+    priced = "claude-fable-5-2"  # a list price, no entry in the cost model
+    for name, model in (("m", MODEL), ("f", priced)):
+        write(root / "p" / f"{name}.jsonl", [
+            setting("waiter"),
+            api(0, model=model), resp(name + "1", 5, model=model, w1=1000),
+            {"type": "user", "message": {"content": "next please"}},
+            api(600, model=model), resp(name + "2", 605, model=model, read=1000),
+        ])
+    cw = cm.load(cost_model_file(tmp_path))
+    rows, causes, stats = ct.run(ttl_args(root, by=["agent"]), cw)
+    _rows, usd_causes, _stats = ct.run(ttl_args(root, by=["agent"]))
+    c = causes[("waiter", "user message")]
+    assert (c.n, c.quota_left_out) == (2, 1)
+    assert usd_causes[("waiter", "user message")].n == 2
+    assert c.saved_usd == pytest.approx(usd_causes[("waiter", "user message")].saved_usd)
+    # MODEL's miss under a 5-minute TTL against its hit under a 1-hour one.
+    assert c.saved_quota == pytest.approx(quota(inp=10, w5=1000, out=10) - quota(inp=10, read=1000, out=10))
+    ct.print_tables(rows, causes, stats, ["agent"], 5, cw)
+    cause = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("waiter ") and "user" in ln)
+    assert cause.endswith(f"{c.saved_usd:.2f}  {c.saved_quota:>10.3f}*")
+
+
+def test_cache_ttl_model_with_coefficients_and_no_list_price(tmp_path, capsys):
+    root = tmp_path / "projects"
+    other = "claude-other"
+    write(root / "p" / "o.jsonl", [
+        setting("hitter"),
+        api(0, model=other), resp("o1", 5, model=other, w1=1000),
+        {"type": "user", "message": {"content": "next please"}},
+        api(600, model=other), resp("o2", 605, model=other, read=1000),
+    ])
+    write(root / "p" / "m.jsonl", [setting("hitter"), api(0), resp("m1", 5, w1=1000),
+                                   {"type": "user", "message": {"content": "next please"}},
+                                   api(600), resp("m2", 605, read=1000)])
+    cw = cm.load(cost_model_file(tmp_path, models={MODEL: COEF, other: COEF}))
+    args = ttl_args(root)
+    rows, causes, stats = ct.run(args, cw)
+    r = rows[("hitter", other)]
+    assert r.usd == ct.Costs(left_out=2)
+    assert r.quota.left_out == 0
+    assert r.quota.actual == pytest.approx(quota(inp=10, w1=1000, out=10) + quota(inp=10, read=1000, out=10))
+    _rows, usd_causes, _stats = ct.run(args)
+    assert {k: (c.n, c.gaps) for k, c in causes.items()} == {k: (c.n, c.gaps) for k, c in usd_causes.items()}
+    assert {k: c.n for k, c in causes.items()} == {("hitter", "user message"): 1}
+    ct.print_tables(rows, causes, stats, ["agent", "model"], 5, cw)
+    assert "2 requests on unpriced models are counted in reqs but not in cost." in capsys.readouterr().err
 
 
 def test_cache_ttl_window_without_cost_model_is_a_usage_error(capsys):
