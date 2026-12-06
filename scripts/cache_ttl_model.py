@@ -34,15 +34,29 @@ Counterfactual, per request, from the logged token counts:
     happens under both policies.
   - All writes are priced at the policy's rate.
 
-Not modeled: sibling sessions keeping a prefix warm beyond S, retries that
-never logged a response (they refreshed the cache too, so gaps read long),
-and quota. Costs are API list prices from agent_usage.py: for a
-subscription they are a proxy for quota share, not a bill.
+Not modeled: sibling sessions keeping a prefix warm beyond S, and retries
+that never logged a response (they refreshed the cache too, so gaps read
+long).
+
+Cost. By default costs are API list prices from agent_usage.py: for a
+subscription they are a proxy for quota share, not a bill. With
+`--cost-model [FILE]` (default the `cost-model.json` quota_fit.py writes)
+every figure is instead quota, in percent of a seat's quota for one window
+(`--window`, default seven_day), by the fitted cost model, and a caption
+names it. A request is compared only when its model has a coefficient for
+5-minute writes, 1-hour writes and reads, the categories the counterfactual
+moves tokens between; other requests are counted in reqs, left out of every
+cost figure, marked `*` on their row and listed on stderr. Tokens in a
+category with no coefficient (input, output) are the same under every TTL
+and are in no figure; stderr lists them. The timing rules and the
+counterfactual are the same under either measure. An unusable cost-model
+file is exit 1, before any log is read.
 
 Usage:
   scripts/cache_ttl_model.py [--since 2026-11-01] [--until 2026-11-27]
                              [--project SUBSTR] [--by agent,model]
                              [--causes N] [--csv] [--root DIR ...]
+                             [--cost-model [FILE] [--window KEY]]
 """
 
 from __future__ import annotations
@@ -56,7 +70,8 @@ from pathlib import Path
 from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent_usage import parse_date, request_cost  # noqa: E402
+from agent_usage import fmt_tokens, parse_date, request_cost, usage_tokens  # noqa: E402
+from cost_model import DEFAULT_WINDOW, CostModelError, CostWindow, category_tokens, default_path, load  # noqa: E402
 from session_log import (  # noqa: E402
     Prev,
     Request,
@@ -74,6 +89,10 @@ CUT_5M_HI = 315
 CUT_1H = 3600
 # An observed read of at least this share of the expected reads is a hit.
 HIT_FRACTION = 0.5
+
+# The categories a counterfactual moves tokens between: a cost model must have
+# a coefficient for each of them to compare the two TTLs on a model.
+TTL_CATEGORIES = ("cache_write_5m", "cache_write_1h", "cache_read")
 
 BUCKETS = [  # (label, upper bound in seconds, inclusive)
     ("<5m", CUT_5M_LO),
@@ -132,10 +151,26 @@ def bucket_of(gap: float) -> str:
     return BUCKETS[-1][0]
 
 
-def run(args) -> tuple[dict, dict, dict]:
+def quota_cost(cw: CostWindow):
+    """A request costing like request_cost's, by the cost model: None when the
+    model lacks a coefficient the counterfactual needs."""
+    def cost(model: str, usage: dict) -> float | None:
+        if any(cw.coefficient(model, c) is None for c in TTL_CATEGORIES):
+            return None
+        return cw.cost(model, usage_tokens(usage))[0]
+    return cost
+
+
+def run(args, cw: CostWindow | None = None) -> tuple[dict, dict, dict]:
+    """Rows, causes and stats. stats["left_out"] counts requests left out of
+    cost by model; stats["uncosted_tokens"] counts, by (model, category), the
+    tokens of costed requests that the cost model does not cost."""
     rows: dict[tuple[str, ...], Row] = defaultdict(Row)
     causes: dict[tuple[str, str], Cause] = defaultdict(Cause)
-    stats = {"unanswered": 0, "files": 0}
+    left_out: dict[str, int] = defaultdict(int)
+    uncosted_tokens: dict[tuple[str, str], int] = defaultdict(int)
+    stats = {"unanswered": 0, "files": 0, "left_out": left_out, "uncosted_tokens": uncosted_tokens}
+    price = request_cost if cw is None else quota_cost(cw)
     seen: set[tuple[str, str]] = set()
     roots = args.root or [Path.home() / ".claude" / "projects"]
     since_epoch = args.since.timestamp() if args.since else None
@@ -154,10 +189,10 @@ def run(args) -> tuple[dict, dict, dict]:
             if (args.since and req.start < args.since) or (args.until and req.start >= args.until):
                 continue
             s = req.shared_read
-            actual = request_cost(req.model, req.usage)
-            lo = request_cost(req.model, counterfactual(req, prev, s, CUT_5M_LO, "5m"))
-            hi = request_cost(req.model, counterfactual(req, prev, s, CUT_5M_HI, "5m"))
-            h1 = request_cost(req.model, counterfactual(req, prev, s, CUT_1H, "1h"))
+            actual = price(req.model, req.usage)
+            lo = price(req.model, counterfactual(req, prev, s, CUT_5M_LO, "5m"))
+            hi = price(req.model, counterfactual(req, prev, s, CUT_5M_HI, "5m"))
+            h1 = price(req.model, counterfactual(req, prev, s, CUT_1H, "1h"))
             dims = {"agent": agent, "model": req.model}
             row = rows[tuple(dims[d] for d in args.by)]
             row.requests += 1
@@ -169,7 +204,11 @@ def run(args) -> tuple[dict, dict, dict]:
                 row.buckets[bucket_of(gap)] += 1
             if None in (actual, lo, hi, h1):
                 row.unpriced += 1
+                left_out[req.model] += 1
                 continue
+            if cw is not None:
+                for category, n in cw.cost(req.model, category_tokens(req))[1].items():
+                    uncosted_tokens[(req.model, category)] += n
             row.actual += actual
             row.cf_5m_lo += lo
             row.cf_5m_hi += hi
@@ -179,10 +218,14 @@ def run(args) -> tuple[dict, dict, dict]:
                 c.n += 1
                 c.gaps.append(gap)
                 c.saved_by_1h += lo - h1
+    stats["left_out"] = dict(left_out)
+    stats["uncosted_tokens"] = dict(uncosted_tokens)
     return rows, causes, stats
 
 
 def verdict(row: Row) -> str:
+    if row.requests == row.unpriced:
+        return "-"
     if row.cf_1h < row.cf_5m_hi:
         return "1h"
     if row.cf_1h > row.cf_5m_lo:
@@ -194,13 +237,16 @@ def fmt_pct(x: float, base: float) -> str:
     return f"{x / base:+.0%}" if base else "-"
 
 
-def print_tables(rows, causes, stats, by: list[str], n_causes: int) -> None:
+def print_tables(rows, causes, stats, by: list[str], n_causes: int, cw: CostWindow | None = None) -> None:
     order = sorted(rows.items(), key=lambda kv: -kv[1].actual)
     label = " / ".join(by)
     w = max([len(" / ".join(k)) for k in rows] + [len(label), 5])
     blabels = ["first"] + [b for b, _ in BUCKETS]
+    u = "$" if cw is None else "%"
     hdr = (f"{label:<{w}}  {'reqs':>6} " + " ".join(f"{b:>6}" for b in blabels)
-           + f"  {'actual $':>9} {'1h $':>9} {'5m $ (range)':>19} {'5m vs 1h':>13}  best")
+           + f"  {'actual ' + u:>9} {'1h ' + u:>9} {'5m ' + u + ' (range)':>19} {'5m vs 1h':>13}  best")
+    if cw is not None:
+        print(cw.caption())
     print("Requests by start-to-start gap; cost actual and under each TTL for every request.\n")
     print(hdr)
     print("-" * len(hdr))
@@ -214,9 +260,9 @@ def print_tables(rows, causes, stats, by: list[str], n_causes: int) -> None:
         tot.cf_5m_lo += r.cf_5m_lo
         tot.cf_5m_hi += r.cf_5m_hi
         tot.unpriced += r.unpriced
-        print(line(" / ".join(key), r, w, blabels))
+        print(line(" / ".join(key), r, w, blabels, cw is not None))
     print("-" * len(hdr))
-    print(line("TOTAL", tot, w, blabels))
+    print(line("TOTAL", tot, w, blabels, cw is not None))
 
     if n_causes:
         print(f"\nWhat ended the 5-60 minute gaps (where the TTL decides hit or miss), "
@@ -226,42 +272,71 @@ def print_tables(rows, causes, stats, by: list[str], n_causes: int) -> None:
             by_agent[agent].append((trig, c))
         aw = max([len(a) for a in by_agent] + [5])
         tw = max([len(t) for (_, t) in causes] + [7])
-        h2 = f"{'agent':<{aw}}  {'trigger':<{tw}}  {'gaps':>6} {'median':>7}  {'1h saved $':>10}"
+        h2 = f"{'agent':<{aw}}  {'trigger':<{tw}}  {'gaps':>6} {'median':>7}  {'1h saved ' + u:>10}"
         print(h2)
         print("-" * len(h2))
         agents = sorted(by_agent, key=lambda a: -sum(c.saved_by_1h for _, c in by_agent[a]))
         for agent in agents:
             for trig, c in sorted(by_agent[agent], key=lambda tc: -tc[1].saved_by_1h)[:n_causes]:
-                print(f"{agent:<{aw}}  {trig:<{tw}}  {c.n:>6} {median(c.gaps) / 60:>6.1f}m  {c.saved_by_1h:>10.2f}")
+                print(f"{agent:<{aw}}  {trig:<{tw}}  {c.n:>6} {median(c.gaps) / 60:>6.1f}m  "
+                      f"{c.saved_by_1h:>10.{3 if cw else 2}f}")
 
     print(f"\n{stats['files']} log files. {stats['unanswered']} requests logged no response "
           "(failed or interrupted) and are left out; each still refreshed the cache, "
           "so some gaps read long.", file=sys.stderr)
-    if tot.unpriced:
-        print(f"{tot.unpriced} requests on unpriced models are counted in reqs but not in cost.",
+    if cw is None:
+        if tot.unpriced:
+            print(f"{tot.unpriced} requests on unpriced models are counted in reqs but not in cost.",
+                  file=sys.stderr)
+        return
+    print_cost_model_notes(stats)
+
+
+def print_cost_model_notes(stats) -> None:
+    """To stderr: the requests left out of cost by model and the tokens no
+    figure includes by model and category."""
+    left_out = stats["left_out"]
+    if left_out:
+        print(f"{sum(left_out.values())} requests on models the cost model cannot compare "
+              "(no coefficient for 5-minute writes, 1-hour writes or reads) are counted in reqs "
+              "but not in cost: " + ", ".join(f"{m} ({n})" for m, n in sorted(left_out.items())),
+              file=sys.stderr)
+    uncosted = stats["uncosted_tokens"]
+    if uncosted:
+        print("tokens in categories the cost model does not cost are in no figure and are the same "
+              "under every TTL: " + ", ".join(f"{m} {c} {fmt_tokens(n)}" for (m, c), n in sorted(uncosted.items())),
               file=sys.stderr)
 
 
-def line(name: str, r: Row, w: int, blabels: list[str]) -> str:
+def line(name: str, r: Row, w: int, blabels: list[str], quota: bool = False) -> str:
+    """One table row; with `quota`, figures have three decimals and a row with
+    requests left out of cost is marked `*` after its verdict."""
+    d = 3 if quota else 2
     lo_d = r.cf_5m_lo - r.cf_1h
     hi_d = r.cf_5m_hi - r.cf_1h
-    rng = f"{r.cf_5m_hi:.2f}-{r.cf_5m_lo:.2f}"
+    rng = f"{r.cf_5m_hi:.{d}f}-{r.cf_5m_lo:.{d}f}"
     delta = f"{fmt_pct(hi_d, r.cf_1h)}..{fmt_pct(lo_d, r.cf_1h)}"
+    mark = "*" if quota and r.unpriced else ""
     return (f"{name:<{w}}  {r.requests:>6} " + " ".join(f"{r.buckets.get(b, 0):>6}" for b in blabels)
-            + f"  {r.actual:>9.2f} {r.cf_1h:>9.2f} {rng:>19} {delta:>13}  {verdict(r)}")
+            + f"  {r.actual:>9.{d}f} {r.cf_1h:>9.{d}f} {rng:>19} {delta:>13}  {verdict(r)}{mark}")
 
 
-def write_csv(rows, by: list[str]) -> None:
+def write_csv(rows, by: list[str], cw: CostWindow | None = None) -> None:
     w = csv.writer(sys.stdout)
     blabels = ["first"] + [b for b, _ in BUCKETS]
+    u = "usd" if cw is None else "percent"
+    if cw is not None:
+        print(cw.caption(), file=sys.stderr)
     w.writerow(by + ["requests"] + [f"gap_{b}" for b in blabels]
-               + ["actual_usd", "ttl_1h_usd", "ttl_5m_optimistic_usd", "ttl_5m_pessimistic_usd", "best"])
+               + [f"actual_{u}", f"ttl_1h_{u}", f"ttl_5m_optimistic_{u}", f"ttl_5m_pessimistic_{u}", "best"]
+               + ([] if cw is None else ["left_out_requests"]))
     for key, r in sorted(rows.items(), key=lambda kv: -kv[1].actual):
         w.writerow([*key, r.requests] + [r.buckets.get(b, 0) for b in blabels]
-                   + [f"{r.actual:.4f}", f"{r.cf_1h:.4f}", f"{r.cf_5m_hi:.4f}", f"{r.cf_5m_lo:.4f}", verdict(r)])
+                   + [f"{r.actual:.4f}", f"{r.cf_1h:.4f}", f"{r.cf_5m_hi:.4f}", f"{r.cf_5m_lo:.4f}", verdict(r)]
+                   + ([] if cw is None else [r.unpriced]))
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--by", default="agent", help="comma-separated grouping: agent,model. Default: agent")
     ap.add_argument("--root", action="append", type=Path,
@@ -272,16 +347,32 @@ def main() -> int:
     ap.add_argument("--causes", type=int, default=5, metavar="N",
                     help="show the top N gap triggers per agent (0 to hide). Default: 5")
     ap.add_argument("--csv", action="store_true", help="write the per-group table as CSV")
-    args = ap.parse_args()
+    ap.add_argument("--cost-model", nargs="?", type=Path, const=default_path(), metavar="FILE",
+                    help="cost in quota by this cost model instead of list price "
+                         f"(default file {default_path()})")
+    ap.add_argument("--window", metavar="KEY",
+                    help=f"--cost-model only: the cost model's quota window (default {DEFAULT_WINDOW})")
+    args = ap.parse_args(argv)
     args.by = [d.strip() for d in args.by.split(",") if d.strip()]
     bad = [d for d in args.by if d not in ("agent", "model")]
     if bad:
         ap.error(f"--by {','.join(bad)}: choose from agent, model")
-    rows, causes, stats = run(args)
+    if args.window is not None and args.cost_model is None:
+        ap.error("--window needs --cost-model")
+    cw = None
+    if args.cost_model is not None:
+        try:
+            cw = load(args.cost_model, args.window or DEFAULT_WINDOW)
+        except CostModelError as e:
+            print(f"cache_ttl_model.py: {e}", file=sys.stderr)
+            return 1
+    rows, causes, stats = run(args, cw)
     if args.csv:
-        write_csv(rows, args.by)
+        write_csv(rows, args.by, cw)
+        if cw is not None:
+            print_cost_model_notes(stats)
     else:
-        print_tables(rows, causes, stats, args.by, args.causes)
+        print_tables(rows, causes, stats, args.by, args.causes, cw)
     return 0
 
 

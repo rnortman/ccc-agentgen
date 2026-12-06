@@ -15,7 +15,17 @@ Attribution:
 
 Cost is what the tokens would cost at Anthropic first-party API list prices.
 For a subscription login it is a proxy for each agent's share of quota, not
-a bill: the logs do not record quota consumption.
+a bill.
+
+Quota (`--cost-model [FILE]`, default the `cost-model.json` quota_fit.py
+writes): the tokens are also costed by a fitted cost model, in percent of a
+seat's quota for one window (`--window`, default seven_day), on a seat of
+the model's tier whatever the run's login was. The table gains `quota %`
+and `uncost` (tokens the cost model does not cost: a `null` coefficient or
+a model with no entry), and rows are ordered and shared by quota; a caption
+names the cost model, and the uncosted tokens are listed by model and
+category on stderr. An unusable cost-model file is exit 1, before any log
+is read.
 
 Model class and subscription pool:
   Every model falls in a class (fable, opus, sonnet, haiku, other; mythos
@@ -31,6 +41,7 @@ Usage:
                          [--project SUBSTR] [--source ccc [--by-variant]]
                          [--by agent,model|class|pool] [--no-model]
                          [--classes] [--csv] [--root DIR ...]
+                         [--cost-model [FILE] [--window KEY]]
 """
 
 from __future__ import annotations
@@ -46,6 +57,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cost_model import DEFAULT_WINDOW, CostModelError, CostWindow, category_tokens, default_path, load  # noqa: E402
 from session_log import (  # noqa: E402
     Request,
     SessionFile,
@@ -143,6 +155,8 @@ class Tally:
     cost: float = 0.0
     unpriced_requests: int = 0
     sessions: set[str] = field(default_factory=set)
+    quota: float = 0.0  # by a cost model, in its unit
+    uncosted: int = 0  # tokens the cost model could not cost
 
     def add(self, other: Tally) -> None:
         self.requests += other.requests
@@ -154,10 +168,21 @@ class Tally:
         self.cost += other.cost
         self.unpriced_requests += other.unpriced_requests
         self.sessions |= other.sessions
+        self.quota += other.quota
+        self.uncosted += other.uncosted
 
 
 # TODO(quality-usage-dict-round-trip-through-request): price a Request or its token
-# counts directly instead of an API-shaped usage dict built from one.
+# counts directly instead of an API-shaped usage dict built from one; `usage_tokens`
+# turns such a dict back into token counts for cost_model.
+def usage_tokens(usage: dict) -> dict[str, int]:
+    """An API-shaped usage dict's token counts by cost-model category."""
+    w5, w1 = cache_writes(usage)
+    return {"input": usage.get("input_tokens") or 0, "cache_write_5m": w5, "cache_write_1h": w1,
+            "cache_read": usage.get("cache_read_input_tokens") or 0,
+            "output": usage.get("output_tokens") or 0}
+
+
 def request_cost(model: str, usage: dict) -> float | None:
     prices = price_for(model)
     if prices is None:
@@ -282,6 +307,20 @@ def variant(agents_config: str | None) -> str:
     return p.name
 
 
+def audit_cache_writes(mu: dict) -> tuple[int, int]:
+    """(5-minute, 1-hour) cache-write tokens of a `modelUsage` entry.
+
+    The TTL split when both keys are present and sum to the total; else the
+    total, as 5-minute writes.
+    """
+    total = mu.get("cacheCreationInputTokens") or 0
+    w5 = mu.get("cacheCreationEphemeral5mInputTokens")
+    w1 = mu.get("cacheCreationEphemeral1hInputTokens")
+    if isinstance(w5, int) and isinstance(w1, int) and w5 + w1 == total:
+        return w5, w1
+    return total, 0
+
+
 def scan_ccc(audit_dir: Path, since, until, project_filter):
     """One row per ccc invocation that finished, from its `end` record.
 
@@ -347,7 +386,9 @@ def scan_ccc(audit_dir: Path, since, until, project_filter):
                         tl.input += mu.get("inputTokens") or 0
                         tl.output += mu.get("outputTokens") or 0
                         tl.cache_read += mu.get("cacheReadInputTokens") or 0
-                        tl.cache_write_5m += mu.get("cacheCreationInputTokens") or 0
+                        w5, w1 = audit_cache_writes(mu)
+                        tl.cache_write_5m += w5
+                        tl.cache_write_1h += w1
                         tl.cost += mu.get("costUSD") or 0.0
                 elif isinstance(native.get("usage"), dict):
                     u = native["usage"]
@@ -394,57 +435,106 @@ def pool_resolver(by: list[str]):
     return None
 
 
-def rows(grouped: dict[tuple[str, ...], Tally], by: list[str]):
-    """(key, tally, share of total cost, share of its pool's cost or None), costliest first."""
-    total = sum(t.cost for t in grouped.values()) or 1.0
+def apply_cost_model(base: dict[tuple[str, ...], Tally], fields: list[str],
+                     cw: CostWindow) -> dict[tuple[str, str], int]:
+    """Set each tally's `quota` and `uncosted` by the cost model.
+
+    `base` is keyed by `fields`, which include the model. Returns the
+    uncosted tokens by (model, category) over all tallies.
+    """
+    i = fields.index("model")
+    uncosted: dict[tuple[str, str], int] = defaultdict(int)
+    for key, t in base.items():
+        model = key[i]
+        t.quota, left = cw.cost(model, category_tokens(t))
+        t.uncosted = sum(left.values())
+        for category, n in left.items():
+            uncosted[(model, category)] += n
+    return dict(uncosted)
+
+
+def rows(grouped: dict[tuple[str, ...], Tally], by: list[str], measure: str = "cost"):
+    """(key, tally, share of the total, share of its pool or None), largest first.
+
+    Shares and order are of the Tally attribute `measure`: `cost` or `quota`.
+    """
+    def val(t: Tally) -> float:
+        return getattr(t, measure)
+
+    total = sum(val(t) for t in grouped.values()) or 1.0
     pool_of = pool_resolver(by)
     pool_totals: dict[str, float] = defaultdict(float)
     if pool_of:
         for k, t in grouped.items():
-            pool_totals[pool_of(k)] += t.cost
+            pool_totals[pool_of(k)] += val(t)
     out = []
-    for k, t in sorted(grouped.items(), key=lambda kv: -kv[1].cost):
+    for k, t in sorted(grouped.items(), key=lambda kv: -val(kv[1])):
         pool_share = None
         if pool_of:
-            pool_share = t.cost / (pool_totals[pool_of(k)] or 1.0)
-        out.append((k, t, t.cost / total, pool_share))
+            pool_share = val(t) / (pool_totals[pool_of(k)] or 1.0)
+        out.append((k, t, val(t) / total, pool_share))
     return out
 
 
-def print_table(table, by: list[str], as_csv: bool) -> None:
+def print_table(table, by: list[str], as_csv: bool, quota: bool = False) -> None:
+    """The table, or CSV; with `quota`, the quota and uncosted-token columns after cost."""
     has_pool = any(ps is not None for *_, ps in table)
     if as_csv:
         w = csv.writer(sys.stdout)
-        w.writerow(by + ["sessions", "requests", "input", "cache_write", "cache_read", "output", "cost_usd", "share"]
+        w.writerow(by + ["sessions", "requests", "input", "cache_write", "cache_read", "output", "cost_usd"]
+                   + (["quota_percent", "uncosted_tokens"] if quota else []) + ["share"]
                    + (["pool_share"] if has_pool else []))
         for key, t, share, pool_share in table:
             w.writerow([*key, len(t.sessions), t.requests, t.input,
                         t.cache_write_5m + t.cache_write_1h, t.cache_read,
-                        t.output, f"{t.cost:.4f}", f"{share:.4f}"]
+                        t.output, f"{t.cost:.4f}"]
+                       + ([f"{t.quota:.6f}", t.uncosted] if quota else []) + [f"{share:.4f}"]
                        + ([f"{pool_share:.4f}"] if has_pool else []))
         return
     label = " / ".join(by)
     label_w = max([len(" / ".join(k)) for k, *_ in table] + [len(label), 5])
     hdr = (f"{label:<{label_w}}  {'sess':>6} {'reqs':>7} {'input':>8} {'c.write':>8} "
-           f"{'c.read':>8} {'output':>8} {'cost $':>10} {'share':>6}"
-           + (f" {'pool%':>6}" if has_pool else ""))
+           f"{'c.read':>8} {'output':>8} {'cost $':>10} "
+           + (f"{'quota %':>9} {'uncost':>8} " if quota else "")
+           + f"{'share':>6}" + (f" {'pool%':>6}" if has_pool else ""))
     print(hdr)
     print("-" * len(hdr))
     grand = Tally()
 
-    def line(name: str, t: Tally, tail: str) -> str:
+    def line(name: str, t: Tally, mark: str, tail: str) -> str:
         return (f"{name:<{label_w}}  {len(t.sessions):>6} {t.requests:>7} "
                 f"{fmt_tokens(t.input):>8} {fmt_tokens(t.cache_write_5m + t.cache_write_1h):>8} "
-                f"{fmt_tokens(t.cache_read):>8} {fmt_tokens(t.output):>8} {t.cost:>10.2f}{tail}")
+                f"{fmt_tokens(t.cache_read):>8} {fmt_tokens(t.output):>8} {t.cost:>10.2f}{mark}"
+                + (f"{t.quota:>9.3f} {fmt_tokens(t.uncosted):>8}" if quota else "")
+                + tail)
 
     for key, t, share, pool_share in table:
         grand.add(t)
-        tail = f"{'*' if t.unpriced_requests else ' '}{share:>6.1%}"
+        mark = "*" if t.unpriced_requests else " "
+        tail = f"{' ' if quota else ''}{share:>6.1%}"
         if has_pool:
             tail += f" {pool_share:>6.1%}"
-        print(line(" / ".join(key), t, tail))
+        print(line(" / ".join(key), t, mark, tail))
     print("-" * len(hdr))
-    print(line("TOTAL", grand, ""))
+    print(line("TOTAL", grand, " " if quota else "", ""))
+
+
+def print_uncosted(uncosted: dict[tuple[str, str], int], cw: CostWindow) -> None:
+    """On stderr, the tokens the cost model does not cost, by model and category."""
+    by_model: dict[str, dict[str, int]] = defaultdict(dict)
+    for (model, category), n in uncosted.items():
+        if n:
+            by_model[model][category] = n
+    if not by_model:
+        return
+    print("\ntokens the cost model does not cost:", file=sys.stderr)
+    for model in sorted(by_model):
+        cats = by_model[model]
+        if model not in cw.models:
+            print(f"  {model} (no entry) {fmt_tokens(sum(cats.values()))}", file=sys.stderr)
+        else:
+            print(f"  {model} " + ", ".join(f"{c} {fmt_tokens(n)}" for c, n in sorted(cats.items())),
+                  file=sys.stderr)
 
 
 # The fields each source's raw tallies are keyed by.
@@ -456,7 +546,7 @@ FIELDS = {
 DIMS = {source: fields + ["class", "pool"] for source, fields in FIELDS.items()}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--source", choices=["transcripts", "ccc"], default="transcripts",
                     help="transcripts: Claude Code session logs (default); "
@@ -480,7 +570,12 @@ def main() -> int:
     ap.add_argument("--until", type=parse_date, help="only usage before this ISO date/time")
     ap.add_argument("--project", help="transcripts: project dir name contains this; ccc: run cwd contains this")
     ap.add_argument("--csv", action="store_true", help="write CSV with raw token counts")
-    args = ap.parse_args()
+    ap.add_argument("--cost-model", nargs="?", type=Path, const=default_path(), metavar="FILE",
+                    help="also cost by this quota cost model, and order and share rows by it "
+                         f"(default file {default_path()})")
+    ap.add_argument("--window", metavar="KEY",
+                    help=f"--cost-model only: the cost model's quota window (default {DEFAULT_WINDOW})")
+    args = ap.parse_args(argv)
 
     by = [d.strip() for d in args.by.split(",") if d.strip()]
     if args.by_variant:
@@ -495,6 +590,16 @@ def main() -> int:
         ap.error(f"--by {','.join(bad)} not available for --source {args.source}")
     if args.classes and args.csv:
         ap.error("--classes prints extra tables, which --csv cannot hold: use --by class or --by pool")
+    if args.window is not None and args.cost_model is None:
+        ap.error("--window needs --cost-model")
+
+    cw = None
+    if args.cost_model is not None:
+        try:
+            cw = load(args.cost_model, args.window or DEFAULT_WINDOW)
+        except CostModelError as e:
+            print(f"agent_usage.py: {e}", file=sys.stderr)
+            return 1
 
     if args.source == "ccc":
         base, unpriced = scan_ccc(args.audit_dir, args.since, args.until, args.project)
@@ -504,15 +609,28 @@ def main() -> int:
         sc = scan(roots, args.project, args.since, args.until)
         base, unpriced, bad_lines = sc.tallies, sc.unpriced_models, sc.bad_lines
     fields = FIELDS[args.source]
+    measure = "cost"
+    uncosted: dict[tuple[str, str], int] = {}
+    if cw is not None:
+        measure = "quota"
+        uncosted = apply_cost_model(base, fields, cw)
+        if args.csv:
+            print(cw.caption(), file=sys.stderr)
+        else:
+            print(cw.caption())
+            print()
 
-    print_table(rows(regroup(base, fields, by), by), by, args.csv)
+    quota = cw is not None
+    print_table(rows(regroup(base, fields, by), by, measure), by, args.csv, quota)
     if args.classes:
         for summary_by in (["class"], ["pool"]):
             print()
-            print_table(rows(regroup(base, fields, summary_by), summary_by), summary_by, False)
+            print_table(rows(regroup(base, fields, summary_by), summary_by, measure), summary_by, False, quota)
     if unpriced:
         print("\n* rows include runs with no price, left out of cost:",
               ", ".join(f"{m} ({n})" for m, n in sorted(unpriced.items())), file=sys.stderr)
+    if cw is not None:
+        print_uncosted(uncosted, cw)
     if bad_lines:
         print(f"skipped {bad_lines} unparseable log lines", file=sys.stderr)
     return 0

@@ -75,12 +75,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from agent_usage import category_price  # noqa: E402
+from cost_model import FORMAT, default_path  # noqa: E402
 from quota_dataset import CATEGORIES, FLAGS, default_out_file  # noqa: E402
 from quota_dataset import FORMAT as OBSERVATIONS_FORMAT  # noqa: E402
 from session_log import format_ts, parse_utc  # noqa: E402
 from usage_collect import _xdg  # noqa: E402
 
-FORMAT = 1  # the cost model's version
 PER_TOKENS = 1_000_000
 LEFT_OUT = (*FLAGS, "whole")  # why an observation is not usable
 
@@ -95,10 +95,6 @@ class ProfilesError(Exception):
 
 class NotConverged(Exception):
     """`nnls` stopped at a point that is not the non-negative least-squares optimum."""
-
-
-def default_model_out() -> Path:
-    return default_out_file().parent / "cost-model.json"
 
 
 def default_profiles() -> Path:
@@ -686,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
     except ProfilesError as e:
         sys.stderr.write(f"quota_fit.py: {e}\n")
         return 2
-    model_path = None if args.model_out == "-" else Path(args.model_out) if args.model_out else default_model_out()
+    model_path = None if args.model_out == "-" else Path(args.model_out) if args.model_out else default_path()
     if args.report_out == "-":
         report_path = None
     elif args.report_out:

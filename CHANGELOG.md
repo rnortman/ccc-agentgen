@@ -2,17 +2,21 @@
 
 ## Unreleased
 
-- **New in `freeform`: four model-pinned workers.** `worker-haiku`
-  (`claude-haiku-5-5`), `worker-sonnet` (`claude-sonnet-5-5`), `worker-opus`
-  (`claude-opus-5-5[1M]`) and `worker-fable` (`claude-fable-5-2[1M]`) are the
-  same unrestricted role as `worker`, each always on Claude with its fixed
-  model and a one-hour prompt cache (`cache_ttl: 1h`); the lead's menu
-  offers them as the way to choose a specific model.
-  `worker` and `worker-high` are unchanged. The new roles have no Codex
-  definition: under Codex alone `freeform` still runs, but ccc refuses a
-  launch of one of them (exit 2). Redeploy `freeform` to get them; an `[agents.<type>]` override in your ccc config can re-pin their
-  models, and the MCP-reach caution of the README's Freeform section applies
-  to them as to the other workers.
+- **New: the usage scripts can report quota instead of dollars.**
+  `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
+  `--cost-model [FILE]` (by default the `cost-model.json` that
+  `scripts/quota_fit.py` writes, see the next entry) and `--window KEY`
+  (default `seven_day`), and then report percent of a seat's quota for that
+  window. `agent_usage.py` adds `quota %` and `uncost` (tokens the cost model
+  cannot price) columns beside `cost $` and ranks rows by quota;
+  `cache_ttl_model.py` compares the 5-minute and 1-hour cache TTLs in quota
+  terms, for the models the cost model prices both cache writes for. Tokens
+  left uncosted are listed on stderr, and an unusable cost-model file is an
+  error (exit 1). Without `--cost-model` the output is unchanged, except
+  that `cache_ttl_model.py` now shows `-` rather than `unclear` for a row
+  with nothing costed. README: **Quota cost model**.
+- **Fix:** `agent_usage.py --source ccc` now books one-hour cache writes as
+  one-hour writes.
 - **New: a quota cost model fitted from the usage records.** It estimates
   how much of a subscription's usage quota each kind of token costs, per LLM
   model. `scripts/quota_dataset.py` joins the gathered usage records to the
@@ -47,6 +51,17 @@
   second request's send time and TTL and count the first request as
   unanswered. Nothing else in their output changes, apart from summed costs
   that may differ in the last printed digit.
+- **New in `freeform`: four model-pinned workers.** `worker-haiku`
+  (`claude-haiku-5-5`), `worker-sonnet` (`claude-sonnet-5-5`), `worker-opus`
+  (`claude-opus-5-5[1M]`) and `worker-fable` (`claude-fable-5-2[1M]`) are the
+  same unrestricted role as `worker`, each always on Claude with its fixed
+  model and a one-hour prompt cache (`cache_ttl: 1h`); the lead's menu
+  offers them as the way to choose a specific model.
+  `worker` and `worker-high` are unchanged. The new roles have no Codex
+  definition: under Codex alone `freeform` still runs, but ccc refuses a
+  launch of one of them (exit 2). Redeploy `freeform` to get them; an `[agents.<type>]` override in your ccc config can re-pin their
+  models, and the MCP-reach caution of the README's Freeform section applies
+  to them as to the other workers.
 - **New, optional: a Claude Code hook that refuses `pgrep` and `pkill`.**
   `claude-hooks/no-pgrep-pkill.py` blocks any Bash command that runs either
   one, wrapped or not. Agents waiting with `until ! pgrep -f …` loops match

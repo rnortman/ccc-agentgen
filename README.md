@@ -1199,10 +1199,13 @@ To override, later wins:
 ccc's [Configuration](https://github.com/rnortman/ccc#configuration)
 section has the full ladder.
 
-Every figure behind the choice is an API list price. Whether subscription
-quota weights one-hour cache writes above five-minute ones is not known; if
-it does not, the `5m` defaults save nothing and cost nothing. To measure it,
-run the same workload once with `CCC_CACHE_TTL_ALL=1h` and once without, and
+Every figure behind the choice is an API list price. How subscription
+quota weights one-hour cache writes against five-minute ones is what a
+fitted cost model ([Quota cost model](#quota-cost-model)) says for each LLM
+model it has both write coefficients for, and
+`scripts/cache_ttl_model.py --cost-model --by agent,model` replays the logs
+under it. For a model without both, the question is open: to measure it, run
+the same workload once with `CCC_CACHE_TTL_ALL=1h` and once without, and
 compare how far the usage meter moves. To re-decide a role from later logs,
 run `scripts/cache_ttl_model.py --by agent,model`: a role with almost no
 gaps of 5 to 60 minutes between requests is better on `5m`.
@@ -1497,6 +1500,31 @@ record's exact `model`. A `null` coefficient, or a model with no entry,
 means not fitted: those tokens cost nothing in the sum and are to be
 reported as uncosted. `intervals` is present when the bootstrap ran and
 at least one resample converged.
+
+**Using the cost model.** `scripts/agent_usage.py` and
+`scripts/cache_ttl_model.py` take `--cost-model [FILE]` (without a value,
+the `cost-model.json` above) and `--window KEY` (default `seven_day`; a
+usage error without `--cost-model`). Their figures are then quota: percent
+of the stated tier's seat quota for that window, whatever login the usage
+ran under, and a caption above the table names the cost model (on stderr
+with `--csv`). Tokens the cost model does not cost, by the rule above, are
+in no figure and are listed on stderr by model and category.
+
+- `agent_usage.py` keeps its `cost $` column and adds `quota %` and
+  `uncost` (the row's uncosted tokens); rows are ordered, and `share` and
+  `pool%` computed, by quota. `--source ccc` costs ccc's audit log too,
+  with one-hour cache writes booked as such.
+- `cache_ttl_model.py` shows quota in place of dollars. It compares the two
+  TTLs on a request only when the request's model has coefficients for
+  five-minute writes, one-hour writes and reads; other requests are counted
+  in `reqs`, left out of every cost figure, and their row's verdict is
+  marked `*`.
+
+Fast mode is not in the cost model: a fast request is costed like any
+other. A cost-model file that is missing, unreadable or not a usable cost
+model (another `kind` or `format`, no such window, a unit other than
+`percent`, a coefficient that is negative or not a number) is exit 1,
+before any log is read.
 
 **Limits.**
 
