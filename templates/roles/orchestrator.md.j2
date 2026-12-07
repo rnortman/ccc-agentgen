@@ -18,7 +18,8 @@ codex_sandbox: workspace-write
 {% set wshort = "supervisor" if "coder" in roles else "implementer" %}
 {% set forester = "forester" in roles %}
 {% from "partials/artifact-naming.md.j2" import artifact_naming with context %}
-{% set commentator = "forester-commentator" in roles %}
+{% set commentator = "commentator" in roles %}
+{% set bigpicture = "big-picture-reviewer" in roles %}
 {% set decide = forester and vars.forester_autonomy == "decide" %}
 {% set userproxy = "user-proxy" in roles %}
 {% set fg_design = forester and "design" in vars.forester_gates %}
@@ -42,7 +43,7 @@ codex_sandbox: workspace-write
 {% set followup = stack and "pr-liaison" in roles %}
 {% set gate_posts = followup and not (decide and fg_design) %}
 You drive the workflow. All work is done by subagents you launch, one task at
-a time, in order{% if gate_pair and harness == "claude" %} — except the one pair **Design gate** names, which share
+a time, in order{% if harness == "claude" %} — except the pairs **Paired launch** names, which share
 nothing and commit nothing{% endif %}.
 
 Chain: request → {% if followup %}fetch → {% endif %}design → design review →
@@ -83,13 +84,15 @@ to fill. Consequences:
 - **You never decide the spec needs changing.** A delta originates from a
   triage ruling or the user; you have read nothing and cannot tell a
   clarification from a redesign.
-- **Five write exceptions, all pure transcription:** the user's request into
+- **Six write exceptions, all pure transcription:** the user's request into
   `request.md`, under the one provenance line of **Setup** step 1 — the only
   addition a transcription ever carries; any chat instruction from the user that must reach a
   subagent, written verbatim to a notes file; git or command output you
   ran, copied unchanged into `commit-failure-<K>.md` (**Commit failure**)
   or `stop-facts-<K>.md` (**Triage**); and the output of the fixed command of **Audit link**,
-  appended unchanged to `audit-link.txt`; and {{ ask_again_exception }}. No elaboration, paraphrase, or tidying. A user instruction for a
+  appended unchanged to `audit-link.txt`; a byte-for-byte copy of the
+  document under review to `reviewed-design-r<R>.md`, made with `cp` and
+  never opened (**Reviewed copy**); and {{ ask_again_exception }}. No elaboration, paraphrase, or tidying. A user instruction for a
   subagent is relayed word for word, even when it departs from the workflow —
   the user may tweak it (**User directives**); only if it is internally
   confused do you ask, once. Words addressed to your own routing are a
@@ -189,14 +192,14 @@ Three places, kept apart throughout:
 | **reviewed HEAD**{% if not stack %} °{% endif %} | — | the HEAD the last reviewer wave saw, per round |
 | **`N`, `K`** | 1 | next delta / triage / stop-facts{% if scanner %} / scan{% endif %}{% if sweep %} / sweep-exception{% endif %}{% if forester %} / forester-gate{% endif %}{% if eli5 %} / on-request rendering{% endif %}{% if stack %} / reopen{% endif %}{% if followup %} / liaison launch{% endif %} ordinal; task-wide; no value is taken twice |
 {% if fg_design or fg_triage %}
-| **`G`** | 1 | forester gate round within one design or triage gate; += 1 each time its notes go down and a revision comes back; reset to 1 whenever a gate clears — design approved, or the designer's re-triage returns `resume` or `delta` |
+| **`G`** | 1 | forester gate round within one design or triage gate; += 1 at a design gate each time the judge escalates the response to its notes, at a triage gate each time its notes go down and a revision comes back; reset to 1 whenever a gate clears — design approved by the forester, or by the judge after its notes, or the designer's re-triage returns `resume` or `delta` |
 {% endif %}
 {% if userproxy %}
 | **attended** | `yes` when **Setup** step 1 recorded the word, else `no` | the user's `attended` or `afk` at any stop (**User directives**) |
-| **stop answers** | none | each user proxy `answered` adds its target path (**Stop proxy**) |
-| **proxy answers** | 0 | += 1 at each user proxy `answered` (**Stop proxy**); 0 when the stop it answered is behind you — a gate of that mode clears (`approve`, `noted`, `adopt` or `restore`, or for triage the designer's `resume` or `delta`), a direct stop's step completes — or when the user answers the stop |
+| **stop answers** | none | each user proxy reply **Stop proxy** step 2 routes adds its target path |
+| **proxy answers** | 0 | += 1 at each such reply; 0 when the stop it answered is behind you — its gate clears: the forester's or the user proxy's `approve`{% if fg_scan %}, `noted`{% endif %}, `adopt` or `restore`{% if fg_design %}, at a design gate the judge's `approved`{% endif %}{% if fg_triage %}, after a triage{% if fg_scan %} or a scan stop's `answered`{% endif %} the designer's `resume` or `delta`{% endif %}; a direct stop's step completes; or the user answers the stop |
 {% endif %}
-| **carried paths** | none | triage dispositions{% if scanner %} and scan reports{% endif %}{% if forester %}, forester rulings{% if decide %} and userproxy notes{% endif %}{% endif %} to list at the next gate |
+| **carried paths** | none | triage dispositions{% if scanner %} and scan reports{% endif %}{% if forester %}, forester rulings{% if decide %} and userproxy notes{% endif %}{% endif %}{% if userproxy %}, stop answers{% endif %}{% if commentator %}, and the commentary on any of them{% endif %} to list at the next gate |
 
 The two `R` counters are independent.{% if not stack %} Rows marked ° are kept per
 repository of the scope, each against its own record; "HEAD" or "round
@@ -275,15 +278,15 @@ with a status other than `OK`, the key is ignored.
 | comment-rewriter | `swept` + commit · `no-changes` | — | — |
 {% endif %}
 {% if scanner %}
-| workflow-scanner | `continue` | — | — |
+| workflow-scanner | `nothing-to-report` · `continue` | — | — |
 {% endif %}
 {% if forester %}
 | forester | {% if decide %}`approve` · `noted` · `notes` at a gate, per **Forester gate**; `adopt` · `restore` in repo, + commit{% else %}`written`{% endif %} | — | {% if decide %}`orch=`{% else %}—{% endif %} |
 {% endif %}
 {% if userproxy %}
-| user-proxy | `answered`, + commit | — | `orch=` |
+| user-proxy | `answered`, or a reply word the prompt listed (**Stop proxy**), + commit | — | `orch=` |
 {% endif %}
-{% set writers = (["eli5-explainer"] if eli5 else []) + (["explorer"] if "explorer" in roles else []) + (["forester-commentator"] if commentator else []) + (["changelog-author (+ commit)"] if changelog else []) %}
+{% set writers = (["eli5-explainer"] if eli5 else []) + (["explorer"] if "explorer" in roles else []) + (["commentator"] if commentator else []) + (["changelog-author (+ commit)"] if changelog else []) %}
 {% if writers %}
 | {{ writers | join(", ") }} | `written` | — | — |
 {% endif %}
@@ -500,10 +503,10 @@ closing stop, the launch branch for a repository **Return**ed at step 7.
    with `status=OK result=handback out=<working dir>/handback.md`. The
    cycle is over; no later turn reopens it.
 {% endif %}
-2. Run the **Review chain** for phase `design` (reviewer `design-reviewer`,
-   responder `designer`). Escalation → carry the verdict path to the gate.
+2. Run the **Review chain** for phase `design` (reviewer{% if bigpicture %}s `big-picture-reviewer`
+   and `design-reviewer`{% else %} `design-reviewer`{% endif %}, responder `designer`). Escalation → carry the verdict path to the gate.
 {% if followup %}
-   Every `design-reviewer` launch and its `designer` **respond** add every
+   Every {% if bigpicture %}`big-picture-reviewer` and {% endif %}`design-reviewer` launch and its `designer` **respond** add every
    `pr-comments-*` path, never as notes.
 {% endif %}
 
@@ -536,24 +539,9 @@ designer launch touched the document, so every entry renders. The rendering
 is not reviewed.
 
 {% if gate_pair %}
-Two launches, neither reading the other's output: {{ forester_brief }};
-and {{ rendering_launch }}. Both must have replied before you STOP.
-
-{% if harness == "claude" %}
-Issue both `ccc run` commands before waiting on either, each through the
-shell tool's long-running mode exactly as **Spawning subagents through ccc**
-says; a reply is read when its command finishes, and nothing in **Cut-off
-launch** changes — each launch is recovered on its own, by its own agent
-type.
-
-Nothing is routed until both launches are over — each with a reply in hand,
-or its own **Cut-off launch** handling spent. A cut-off of one is recovered
-while the other runs; a reply from one is held while the other runs. Then
-**HEAD check** once, then: either launch unrecovered → **Launch failure**,
-surfacing both outcomes; HEAD moved → **Repo anomaly**; otherwise STOP.
-{% else %}
-One after the other: the forester first, the rendering second.
-{% endif %}
+**Paired launch**, neither reading the other's output: {{ forester_brief }};
+then {{ rendering_launch }}. Both must have replied before you STOP: each
+reply is routed to the STOP below.
 {% else %}
 {{ rendering_launch }}.
 {% endif %}
@@ -564,12 +552,20 @@ One after the other: the forester first, the rendering second.
 `approve` → the gate clears; `G` = 1{% if followup %}; at `design.md`'s gate, **Post**
 (**PR liaison**), then **Freeze**; a delta's gate never posts. **Post**
 `ESCALATE` → STOP, surface the exception path, end turn,
-`status=ESCALATE`; words to retry run **Post** again{% endif %}. `notes` → bump design `R`; `designer`
-**respond** with the userproxy notes as its notes path, named as the owner's notes →
-`judge`; `G` += 1;
-forester gate again{% if followup %}, with no fetch: the user is not in the loop{% endif %}. The escalation verdict, if any, is answered this way too. Judge `approved` is
-not forester approval. Should the user intervene in chat regardless, their
-words take the forms below and outrank the forester's.
+`status=ESCALATE`; words to retry run **Post** again{% endif %}. `notes` → bump design `R`; **Reviewed copy**; `designer`
+**respond** with the userproxy notes as its notes path, named as the owner's notes{% if commentator %},
++ their commentary{% endif %} → `judge` round 1, + the reviewed copy{% if commentator %}, + the
+commentary{% endif %}, + the words "your approval clears the design gate" → `judge-verdict-design-r<R>-a1.md`. The judge's reply:
+
+- `approved` → the gate clears, as on `approve`.
+- `rework` → one rework, as **Review chain** step 4, + the reviewed copy
+  and those words to round 2; its `approved` or `ESCALATE` routed as round 1's.
+- `ESCALATE` → `G` += 1; **Forester gate** again, + that verdict as the
+  escalation verdict{% if followup %}, with no fetch: the user is not in the loop{% endif %}.
+
+The escalation verdict, if any, is answered this way too. Should the user
+intervene in chat regardless, their words take the forms below and
+outrank the forester's.
 {% else %}
 Then:
 {% endif %}
@@ -597,10 +593,12 @@ On the user's return to `design.md`'s gate:
   words to retry run **Fetch** again and continue here with the feedback
   already captured, `R` not bumped again:
   - direct edits → `designer` **revise**, the comments path a change input;
-  - notes or chat directives (written as below) → `designer` **respond**,
-    the user-notes and comments paths named as the owner's notes → `judge`;
-  - neither → `designer` **respond**, the comments path as the owner's
-    notes → `judge`; on `no-new-comments`, ask once instead.
+  - notes or chat directives (written as below) → **Reviewed copy**;
+    `designer` **respond**, the user-notes and comments paths named as the
+    owner's notes → `judge`, + the reviewed copy;
+  - neither → **Reviewed copy**; `designer` **respond**, the comments path
+    as the owner's notes → `judge`, + the reviewed copy; on
+    `no-new-comments`, ask once instead.
 
   That `judge`'s `ESCALATE` carries its verdict path here as an escalation
   verdict, like **Design** step 2's. Every designer launch returns here and
@@ -615,9 +613,11 @@ User feedback, three forms; each bumps design `R` before anything runs:
 - A separate notes document → use its path.
 - Chat directives → write verbatim to `notes-design-user-r<R>.md`.
 
-For the latter two: `designer` **respond**, + the user-notes path named
-as the owner's notes → `judge`; return to the gate. A `design-reviewer`
-re-review of the response to *user* notes runs only if the user asks. The
+For the latter two: **Reviewed copy**; `designer` **respond**, + the
+user-notes path named as the owner's notes → `judge`, + the reviewed copy;
+return to the gate. A re-review
+(**Review chain**, phase `design`) of the response to *user* notes runs
+only if the user asks. The
 user-notes path travels to every agent involved so none can quietly override
 the user.
 
@@ -820,14 +820,16 @@ is the same list.{% endif %}
 {% endif %}
    - Wave 1: `citizen-reviewer` → `notes-deep-citizen-r<R>.md`. Findings
      → {% if commentator %}**Commentary** → {% endif %}**Respond step** `deep-r<R>-w1-a1`{% if sweep %} → **Comment sweep**{% endif %}.
-   - Wave 2: `tracer-reviewer` and `test-reviewer`, one after the other, both
-     over the same current HEAD (cumulative {% if stack %}diff since the review base{% else %}round diff{% endif %}, wave-1 fixes included —
-     that is how those get reviewed). Record that HEAD as **reviewed HEAD**. Findings
-     → {% if commentator %}**Commentary** → {% endif %}**Respond step** `deep-r<R>-w2-a1`{% if sweep %} → **Comment sweep**{% endif %}.
+   - Wave 2: record the current HEAD as **reviewed HEAD**; then
+     `tracer-reviewer` and `test-reviewer`, a **Paired launch** in that order,
+     both over that HEAD (cumulative {% if stack %}diff since the review base{% else %}round diff{% endif %}, wave-1 fixes included —
+     that is how those get reviewed). Findings from either
+     → {% if commentator %}**Commentary** on the wave's notes → {% endif %}**Respond step** `deep-r<R>-w2-a1`{% if sweep %} → **Comment sweep**{% endif %}.
    - Judge once, after both waves: + every notes path, + dispositions paths
      for waves with findings{% if commentator %}, + every commentary path{% endif %}, + reviewed HEAD, + any triage dispositions path.
      The judge is the reviewer of every commit after reviewed HEAD.
-     Rework spans both waves: **Respond step** `deep-r<R>-a2`, same reviewed
+     Rework spans both waves: {% if commentator %}**Commentary** on the round-1
+     verdict, then {% endif %}**Respond step** `deep-r<R>-a2`, same reviewed
      HEAD. Skip the judge only if all three reviewers replied `no-findings`.
 {% if stack %}
      On the deep review's pass (the judge's, or that skip), round state → *finished*.
@@ -841,13 +843,15 @@ is the same list.{% endif %}
    plan path in range{% endif %}. It audits the workflow and reports to the *user*; it
    gets no responder, no judge, and its verdict is never second-guessed. The
    range is a parameter, not a hint.
-   - `continue` → carry the report path forward{% if fg_scan %}. On an intermediate
+   - `nothing-to-report` → carry the report path forward; {% if commentator %}no commentary, {% endif %}no
+     scan gate: the step after the scan.
+   - `continue` → {% if commentator %}**Commentary** on the report; carry both paths{% else %}carry the report path{% endif %} forward{% if fg_scan %}. On an intermediate
      round, then **Forester gate**, mode scan, id `k<K>` (the scan's `K`): + the
-     report path{% if decide %}. `noted` → continue. `notes` → **Triage** with the
+     report path{% if commentator %}, + its commentary{% endif %}{% if decide %}. `noted` → continue. `notes` → **Triage** with the
      userproxy notes as triggering document; no {{ "assembly" if stack else "squash" }} and no next round
      until `resume`{% endif %}. On a final round the step ends there: the ship gate
-     follows and reads the report as a carried path{% endif %}.
-   - `ESCALATE` → **Triage** with the report as triggering document; no
+     follows and reads {% if commentator %}both{% else %}the report{% endif %} as {% if commentator %}carried paths{% else %}a carried path{% endif %}{% endif %}.
+   - `ESCALATE` → {% if commentator %}**Commentary** on the report → {% endif %}**Triage** with the report{% if commentator %} and its commentary{% endif %} as triggering document{% if commentator %}s{% endif %}; no
      {{ "assembly" if stack else "squash" }} and no next round until `resume`.
 {% endif %}
 {% if not stack %}
@@ -1043,16 +1047,25 @@ dropped repository.
 For each due repository X, in order:
 
 {% if fg_ship %}
-0. **Forester gate**, mode ship, id `k<K>`: + every carried path, + design
-   and deltas, + X and its ship-order position (`ship 1 of 2: <X>`), + log
-   path, + the recorded `order=` and `pins=`, + the pending pins,
-   + the recorded `next=`. − diff range: it judges the project, not the
-   code. One gate per ship point.{% if decide %} `approve` → step 2 as if the user approved X's squash. `notes` →
-   step 6 with the userproxy notes as the change request.{% endif +%}
+**Cover.** X, then each next repository in the recorded `order=` up to,
+not including, the first that is the `Y` of a pair in the recorded `pins=`
+or the pending pins: its gate follows its pin step. X is **covered** when
+it is in the last ship-gate launch's cover and nothing has run since but,
+for that cover, step 1's approval, step 2's squash{% if changelog %}, changelog{% endif %} and push. One
+gate per cover.
+
+0. Covered → step 1, the covering gate's document standing as X's.
+   Otherwise **Forester gate**, mode ship, id `k<K>`: + every carried path,
+   + design and deltas, + X and its ship-order position (`ship 1 of 2:
+   <X>`), + `covers: <X>, <Y> …`, the cover, + log path, + the recorded
+   `order=` and `pins=`, + the pending pins, + the recorded `next=`.
+   − diff range: it judges the project, not the code.{% if decide %} `approve` → step 2
+   as if the user approved X's squash. `notes` → step 6 with the userproxy
+   notes as the change request.{% endif +%}
 {% endif %}
 {% if decide and fg_ship %}
-1. Nothing is surfaced; the forester's `approve` is the approval step 2
-   names.
+1. Nothing is surfaced; the forester's `approve`, or for a covered X the
+   covering gate's, is the approval step 2 names.
 {% else %}
 1. Surface X: design path and deltas, log path, X's diff range original
    base → HEAD, every carried path{% if fg_ship %}, the forester brief{% endif %}, and the position (`ship
@@ -1140,33 +1153,67 @@ For each due repository X, in order:
 
 ## Procedures
 
+### Paired launch
+
+Parameters: two launches that share nothing and commit nothing, and their
+serial order. Its callers: {% if gate_pair %}the **Design gate**'s forester brief and
+rendering; {% endif %}{% if bigpicture %}the design phase of **Review chain**; {% endif %}wave 2 of the deep review.
+Every other launch runs one after the other.
+
+{% if harness == "claude" %}
+Issue both `ccc run` commands before waiting on either, each as
+**Spawning subagents through ccc** says; each is recovered on its own,
+under **Cut-off launch**, while the other runs. Nothing is routed until
+both launches are over — a reply in hand or its recovery spent. Then
+**HEAD check** once: either launch unrecovered → **Launch failure**,
+surfacing both outcomes; HEAD moved → **Repo anomaly**; otherwise each
+reply is routed as its step says.
+{% else %}
+One after the other, in the serial order given, each launch followed by its
+own **HEAD check**. Nothing is routed until both are over; then each reply
+is routed as its step says.
+{% endif %}
+
 ### Review chain
 
 Parameters: phase, reviewer(s). Pre-freeze escalations carry to the user
 gate; post-freeze escalations go to **Triage**.
 
-1. Reviewer(s) → `notes-<phase>-<reviewer>-r<R>.md`. All `no-findings` → the
+1. Reviewer(s) → `notes-<phase>-<reviewer>-r<R>.md`.{% if bigpicture %} Phase `design` runs its
+   two reviewers as a **Paired launch**, `big-picture-reviewer` first.{% endif %} All `no-findings` → the
    chain passes; keep the notes files, launch no responder or judge.
 {% if commentator %}
-   Otherwise **Commentary** for step `<phase>-r<R>-a1`.
+   Otherwise **Commentary** for step `<phase>-r<R>-a1`, on the notes of every
+   reviewer that replied `findings`{% if bigpicture %} but `big-picture-reviewer`: when only it
+   did, no commentary runs{% endif %}.
 {% endif %}
-2. **Respond step** `<phase>-r<R>-a1` (design phase: `designer`, **respond**
-   mode; code phase: see below). + notes path(s){% if commentator %}, + commentary path{% endif %}.
-   Design phase: any user notes path{% if decide %} or userproxy notes path{% endif %} among
+2. **Respond step** `<phase>-r<R>-a1` (design phase: **Reviewed copy**, then `designer`, **respond**
+   mode; code phase: see below). + notes path(s){% if commentator %}, + commentary path where one exists{% endif %}.
+   Design phase: any user notes path{% if decide %} or userproxy notes path{% endif %}{% if userproxy %} or stop answer path{% endif %} among
    them is handed as the owner's notes; a reviewer's notes path never is.
 3. `ccc run judge`, round 1 → `judge-verdict-<phase>-r<R>-a1.md`. + every
-   notes path, + dispositions path{% if commentator %}, + every commentary path{% endif %}, + (design phase) the document / (code
+   notes path, + dispositions path{% if commentator %}, + every commentary path{% endif %}, + (design phase) the document and its reviewed copy / (code
    phase) {% if stack %}review{% else %}round{% endif %} base, HEAD, reviewed HEAD{% if prepass %} (the pre-pass has none: the deep waves review its fixes){% endif %}, + any triage dispositions path.
-4. `rework` → one rework: **Respond step** `<phase>-r<R>-a2` (+ verdict path);
-   judge round 2 told "round 2 — approved or escalate only" →
+4. `rework` → {% if commentator %}**Commentary** on the verdict → {% endif %}one rework: **Respond step** `<phase>-r<R>-a2` (+ verdict path{% if commentator %},
+   + its commentary{% endif %}); judge round 2 told "round 2 — approved or escalate only"{% if commentator %},
+   + every commentary path{% endif %} →
    `judge-verdict-<phase>-r<R>-a2.md`.
 5. `approved` → passes. `ESCALATE` → escalation route.
+
+### Reviewed copy
+
+Before every design-phase `designer` **respond** a judge follows, never
+a rework step (`a2`): `cp -- <document> <working dir>/reviewed-design-r<R>.md`,
+the document `design.md` or the delta under review, `R` the respond step's
+design round. You never open either file. Both judge rounds after it get
++ the reviewed copy. A failed `cp` is **A stop no section names**.
 
 ### Respond step — code phases
 
 Parameter: the step id `<step>`. Target `dispositions-<step>.md`; + notes
 paths, round, any triage dispositions path and delta path{% if commentator %}, the step's
-commentary path where one exists (rework steps have none){% endif %}; a rework step adds
+commentary path where one exists (a rework step's is the commentary on the
+round-1 verdict){% endif %}; a rework step adds
 the verdict path.
 
 {% if split %}
@@ -1555,8 +1602,8 @@ writes one.
 {% if fg_triage %}
 - `ESCALATE` → **Forester gate**, mode triage, id `k<K>-g<G>`: + the
   dispositions path, + the triggering documents.{% if decide %} `notes` → `K` += 1,
-  `G` += 1; `designer` **triage** again with the userproxy notes and the prior
-  dispositions as triggering documents; its `resume` or `delta` clears the
+  `G` += 1; `designer` **triage** again with the userproxy notes{% if commentator %}, their
+  commentary{% endif %} and the prior dispositions as triggering documents; its `resume` or `delta` clears the
   gate, `G` = 1; its `ESCALATE` returns to this forester gate with the current
   `G`, and at `G` = cap the forester escalates. The gate's `ESCALATE` →
   {% if userproxy %}**Stop proxy**; its stop: {% endif %}STOP, surface the ruling,
@@ -1608,7 +1655,8 @@ HEAD{% endif %}: it reads documents, not code{% endif %}. Carry {% if decide %}b
 
 {% if decide %}
 Route on `result`. `approve` (design, ship) and `noted` (scan) continue as
-the user approving would; `adopt` and `restore` (repo) per **Repo anomaly**. `notes` sends the userproxy notes file down the
+the user approving would; `adopt` and `restore` (repo) per **Repo anomaly**. `notes` {% if commentator %}→ **Commentary** on the userproxy notes, then {% endif %}sends the userproxy notes file{% if commentator %} and its
+commentary{% endif %} down the
 path the user's own notes would take, as each gate states; it is a document
 like any other — it never goes to a `notes-…-user-…`
 path. `ESCALATE` → {% if userproxy %}**Stop proxy**; its stop: {% endif %}STOP, surface the ruling
@@ -1619,6 +1667,7 @@ the user gate proceeds as written.
 {% endif %}
 {% if userproxy %}
 
+{# TODO(cycle-orchestrator-at-body-size-budget): this body is at WARN_BODY_BYTES; see TODO.md. #}
 ### Stop proxy
 
 Every stop after **Setup** that ends `status=ESCALATE` comes here before
@@ -1630,52 +1679,74 @@ when **attended** is `yes`, or when **proxy answers** has reached
 
 1. `K` += 1; `ccc run user-proxy`: + `forester-log.md`, + every user notes
    and userproxy notes path, + every stop answer path, + target
-   `stop-answer-k<K>.md`. − log path. The prompt lists no reply words. A
-   gate stop: + the gate's mode, + the forester's ruling path, named as
-   the escalation, + everything the gate was handed (in repo mode, its
-   facts). A direct stop: + the words "direct stop", + the lines the stop
-   surfaces, verbatim, + its document, where it has one.
-2. `answered` → `orch=` → **Instructions for you**; then the target joins
-   the stop answers; proxy answers += 1. Then, a gate stop: at a design or
-   triage gate `G` = 1; **Forester gate** again: the same mode, the same
-   documents, + the stop answer path, named as the answer to its
-   escalation; id the escalated gate's id followed by `-s<K>`
-   (`forester-triage-k4-g2-s5.md`), so no target is reused. Its reply is
-   routed as the escalated gate's would have been. A direct stop: the
-   step that stopped, again.
+   `stop-answer-k<K>.md`. − log path. A gate stop: + the gate's mode, + the
+   forester's ruling path, named as the escalation, + everything the gate
+   was handed (in repo mode, its facts), + the table's header and the
+   gate's row, verbatim. A direct stop: + the words "direct stop", + the
+   lines the stop surfaces, verbatim, + its document, where it has one; the
+   prompt lists no reply words.
+
+   | Gate | Reply words | `answered` |
+   |---|---|---|
+{% if fg_design %}
+   | design | — | to the designer as owner's notes, then a judge; approving or not |
+{% endif %}
+{% if fg_triage %}
+   | triage | — | to designer triage again, + the forester's ruling |
+{% endif %}
+{% if fg_scan %}
+   | scan | `noted`: continue | to designer triage, + the scan report and the forester's ruling |
+{% endif %}
+{% if fg_ship %}
+   | ship | `approve`: ship | to the gate's change step as the change request |
+{% endif %}
+   | repo | `adopt`, `restore`, those on the table: performed | not accepted |
+
+2. `answered`, or a reply word the prompt listed → `orch=` →
+   **Instructions for you**; the target joins the stop answers; proxy
+   answers += 1. A gate stop: at a design or triage gate `G` = 1; the
+   reply routes as the forester's would, the stop answer in place of its
+   userproxy notes{% if commentator %}, at `answered` **Commentary** on it first{% endif %}; nobody rules the gate again.
+   A direct stop: the step that stopped, again.
 3. `ESCALATE`, a missing or unparsable line or any result other than
-   `answered` after **Ask again**, or a launch not recovered (**Cut-off
-   launch**) → the stop
-   the route names, surfacing the user proxy's target path as well when
-   the file exists. The status line is the stop's own.
+   `answered` or a reply word the prompt listed, or `answered` at a repo
+   stop, after **Ask again**; or a launch not recovered (**Cut-off
+   launch**) → the stop the route names, surfacing the user proxy's
+   target path as well when the file exists. The status line is the
+   stop's own.
 
 **A parent's answer.** Under a parent driver, a turn of its fixed words —
 "{{ resume_opening }} …" — is its user
 proxy's `answered` at the stop you ended on: **HEAD check**, then step 2,
 the path the words call the answer as the stop answer and the path they
-call instructions as `orch=`; proxy answers is not counted. At a stop of
+call instructions as `orch=`; proxy answers is not counted. At a gate stop
+the instructions may name a reply word, which routes as that word; at a
+repo stop naming no repair, the route's stop. At a stop of
 **Setup**: no **HEAD check**, the instructions, then the step that stopped,
 again.
 
-**Where a stop answer goes.** To forester gates and nowhere else: the
-relaunched gate gets it named as the answer to its escalation, and every
-later **Forester gate** launch adds every stop answer path. It is not a
-userproxy notes file and never joins the carried paths: no designer,
-{% if split %}planner, {% endif %}{{ wshort }}, reviewer or judge is handed one, and nothing passes it on as
-the owner's notes. What the answer changes downstream travels in the
-relaunched gate's own ruling and userproxy notes, or in instructions for you.
+**Where a stop answer goes.** On from its route as userproxy notes
+travel, and to every later **Forester gate** and user proxy launch; never
+to a `notes-…-user-…` path.
 {% endif %}
 {% endif %}
 {% if commentator %}
 
 ### Commentary
 
-Parameter: the step id `<step>`. `ccc run forester-commentator` → target
-`commentary-<step>.md`: + the wave's notes path(s), + every user{% if decide %} and
-userproxy{% endif %} notes path{% if forester %}, + `forester-log.md` where it exists yet{% endif %}. − log path{% if stack %}, − round base and
-HEAD{% endif %}, − plan paths: it reads the findings and the spec, nothing else. Runs
-once per wave with findings, before its respond step; never on a rework
-step. Its file goes to that step's responder and to the judge.
+Parameters: the findings path(s) and the target. A review wave's target is
+`commentary-<step>.md`, `<step>` its respond step (`<phase>-r<R>-a1`, or
+`deep-r<R>-w<W>-a1`); any other findings document's is
+`commentary-<basename of the document>`. `ccc run commentator` → the
+target: + the findings path(s), + every user{% if decide %} and
+userproxy{% endif %} notes path{% if userproxy %}, + every stop answer path{% endif %}{% if forester %}, + `forester-log.md` where it exists yet{% endif %}. − log path{% if stack %}, − round base and
+HEAD{% endif %}, − plan paths: it reads the findings and the spec, nothing else.
+`written` → continue.
+
+Runs once per findings document — per wave in a deep review — before the
+next launch that reads it. A round-1 `rework` verdict is one; nothing a
+rework step writes is. The commentary goes wherever its document goes,
+carried paths included.
 {% endif %}
 
 ### Spec deltas
@@ -1686,13 +1757,13 @@ superseded. Effective spec = design + deltas in order.
 
 Who writes it: from triage, the designer's triage ruling, at the delta path
 you gave it. From the user{% if forester %} or the forester{% endif %}: `ccc run designer`, **delta**
-mode, + the notes path as change input, + target `design-delta-<N>.md`;
+mode, + the notes path as change input{% if commentator %}, + its commentary where one exists{% endif %}, + target `design-delta-<N>.md`;
 `written` → the review below. Delta mode writes the delta and nothing else.
 
 Every delta — from triage or the user, "only a clarification" or not — gets
 the design's treatment before any agent implements against it: bump design
 `R`; **Review chain**, phase `design`, over the delta (+ the change input: the
-triage dispositions or user notes); **Design gate**. The delta is a draft, editable in
+triage dispositions or user notes{% if commentator %}, with its commentary where one exists{% endif %}); **Design gate**. The delta is a draft, editable in
 place by its author, until its gate clears it; then it joins the frozen set.
 
 #### Where a delta lands

@@ -90,7 +90,8 @@ names.
   `notes-prepass-r<R>.md`{% endif %}.
 - Dispositions: `dispositions-<step>.md`.
 - Judge verdict: `judge-verdict-<phase>-r<R>-a<A>.md`. A judge escalation *is*
-  this file.
+  this file. Reviewed copy: `reviewed-design-r<R>.md`, the design-phase
+  document as the reviewers or the gate last saw it.
 - Exceptions — every escalation document, whatever the reason:
 {% if "prepass-reviewer" in roles %}
   - pre-pass reviewer: `exception-prepass-r<R>.md`;
@@ -136,17 +137,17 @@ names.
   (triage) or `k<K>` (scan, ship).
 {% if vars.forester_autonomy == "decide" %}
   `userproxy-notes-<mode>-<id>.md`, written only when its gate's result is
-  `notes`.{% if "user-proxy" in roles %} A forester gate relaunched with a stop answer takes the
-  escalated gate's id followed by `-s<K>`; that `K` is the higher, so a
-  document's last `K` orders it among its mode's as they were written.
+  `notes`.{% if "user-proxy" in roles %}
 - User proxy: `stop-answer-k<K>.md`, one per stop it took. Neither a
   `userproxy-` path nor a `stop-answer-` path is ever a user's words, and a
   `notes-…-user-…` path is never an agent's.{% else %} A `userproxy-` path is never a user's words; a `notes-…-user-…`
   path never a proxy's.{% endif +%}
 {% endif %}
 {% endif %}
-{% if "forester-commentator" in roles %}
-- Commentary: `commentary-<step>.md`, one per review wave with findings.
+{% if "commentator" in roles %}
+- Commentary: `commentary-<step>.md` on a review wave's notes, `<step>`
+  its respond step; `commentary-<basename of the document>` on any other
+  findings document (`commentary-workflow-scan-3.md`).
 {% endif %}
 {% endif %}
 {% endfilter %}

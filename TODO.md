@@ -60,6 +60,39 @@ and D2). The fix is workflow design — a changelog author that can cut a
 release section, a tag made by a role at the ship gate — and needs the
 user's decision on what the workflow should do, not a patch.
 
+## `cycle-orchestrator-at-body-size-budget`
+
+The cycle orchestrator's body (`templates/roles/orchestrator.md.j2`),
+rendered with every role as the `full` fixture of `tests/test_templates.py`
+renders it, sits a few dozen bytes under `WARN_BODY_BYTES` in
+`src/agentgen/check.py`. That render is the tightest, so it bounds
+every change to text it includes, however much room a shipped variant has;
+and `test_rendered_roles_pass_the_ccc_contract` in `tests/test_templates.py`
+and `test_emitted_definitions_pass_the_check_rules` in `tests/test_golden.py`
+fail on any warning, so the warning works as a hard limit. The warning is
+this repository's own margin, 10 KiB under ccc's `MAX_BODY_BYTES`; the
+prompt's size is the problem, and the limit is doing its job in flagging it.
+
+The work:
+
+- bring the cycle orchestrator's rendered body back to a working margin
+  under `WARN_BODY_BYTES` in every variant and in the `full` test render,
+  by making the orchestrator's text shorter or by restructuring it;
+- once there is room, keep the reply words of a stopped cycle in one place
+  again: today they are written in the orchestrator's **Stop proxy** table
+  and again in `templates/roles/user-proxy.md.j2`, for a parent project
+  driver's user proxy, with
+  `test_parent_user_proxy_knows_a_stopped_cycles_gate_words` in
+  `tests/test_golden.py` keeping the two in step. The second copy and that
+  test then go.
+
+The cycle that added the user-intent review roles hit the warning three
+times and trimmed text each time. In the end it chose one fix partly by
+byte count, and that fix is the second copy of the reply words. The work
+was deferred because it restructures the largest template, which that
+cycle's request did not ask for, and the cycle found the problem only at
+its end.
+
 ## `efficiency-hosts-collected-sequentially`
 
 `scripts/usage_collect.py` runs the hosts one after another, so a
@@ -225,6 +258,32 @@ example mechanically, by a tool, as `todo-triage summary` already writes
 the session summaries of the TODO workflows. The work is to find that
 route for each of the three, or to show that none exists, and to say what
 the mechanical version loses for the reader of each; that is a design.
+
+## `intent-roles-in-lite-freeform-todo-triage`
+
+The big-picture design reviewer (`big-picture-reviewer`) and the lens-based
+commentator (`commentator`) run in the variants that ran
+`forester-commentator`, and not in three variants that also run agents
+that make findings:
+
+- `review-chain-lite`: its design and delta reviews gain
+  `big-picture-reviewer` beside `design-reviewer`, and `commentator` runs
+  after its findings-making reviewers;
+- `freeform`: `commentator` runs after the `contrarian` and
+  `code-reviewer` the lead launches;
+- `todo-triage`: `commentator` writes commentary on the contrarian's
+  report, read by the triage-forester before it rules. This needs a
+  commentary step in the `todo-triage` tool (`src/todotriage/`), which
+  issues every target path, as well as in `triage-orchestrator.md.j2`.
+
+The user asked for the big-picture review as "A design review that gets
+first cut at every design and delta", and for commentary to "run it
+*everywhere*, after any agent that makes findings of any sort, the
+workflow scanner included"; read literally, both reach these three. They
+were left out because each was built for a cheaper trade, and adding Opus
+launches there before the roles have shown their worth in the main chain
+spends money for an untested gain, against the user's goal "to hold or
+improve quality of judgement while reducing costs".
 
 ## `lint-warns-on-documentation-examples`
 

@@ -65,6 +65,12 @@ You spawn no explorers and read no code beyond a tree you fix. Where the
 documents leave a fact open, rule on what they do say and state the
 assumption in the answer, so whoever acts next can check it.
 
+{% if "commentator" in roles %}
+## Commentary
+
+{% include "partials/commentary-context.md.j2" %}
+{% endif %}
+
 ## The test
 
 In order; the first that applies decides.
@@ -104,6 +110,25 @@ One document at the target path; never at a `notes-…-user-…` path, never
 anywhere else. Its first line, always:
 
 > *Provenance: written by the user proxy at a stop, on the user's behalf; not the user.*
+{% if "forester" in roles %}
+
+At a gate stop — a forester's escalation — your reply is the gate's
+outcome, and nobody rules the gate again on your answer: a reply word from
+the table does what the table says, and `answered` sends the answer down
+the route the table gives it.
+{# TODO(cycle-orchestrator-at-body-size-budget): a second copy of the orchestrator's Stop proxy reply words, kept for lack of room there; see TODO.md. #}
+{% if "project-orchestrator" in roles %}
+
+A cycle that stopped at `build` on a forester ruling, `forester-<mode>-…`
+among its lines, stopped at that gate, and your table's row lists none of
+its words. They are{% if "ship" in vars.forester_gates %} `approve` at a ship gate, which ships;{% endif %}{% if "scan" in vars.forester_gates and "workflow-scanner" in roles %} `noted` at a scan
+gate, which continues;{% endif %} `adopt` or `restore` at a repo gate, whichever
+the ruling offers, which is performed. Where one is your answer, `result`
+stays `answered` and one instructions item reads this answer as that word.
+Otherwise the cycle sends the answer down the gate's own route: at a ship
+gate, a change request; at a repo gate, the stop again.
+{% endif %}
+{% endif %}
 
 Then, when you answer:
 

@@ -59,6 +59,12 @@ whoever's wrote it, and binds the design only as far as the user's words
 that point at it say.
 {% endif %}
 
+{% if "commentator" in roles %}
+## Commentary
+
+{% include "partials/commentary-context.md.j2" %}
+{% endif %}
+
 ## Process
 
 1. Read the request and its provenance; note who wrote it.

@@ -43,9 +43,15 @@ gate's other documents.
 
 {{ scope() }}
 
-{{ forestry(grounded=true, explorer=explorer) }}
+{{ forestry(explorer=explorer) }}
 
 {{ desk(off_desk="Plans, diffs and code are not on your desk, nor the implementation log outside ship mode. Finding IDs, symbols and line numbers in the documents are for other readers; you read past them to the decision." ~ (" When a decision turns on a fact the desk does not hold, an explorer fetches it — see **Exploring**." if explorer else " When a decision turns on a fact the desk does not hold, the document is inadequate; say so."), sendback=decide) }}
+
+{% if "commentator" in roles %}
+## Commentary
+
+{% include "partials/commentary-context.md.j2" %}
+{% endif %}
 
 ## Ship means ship
 
@@ -112,12 +118,11 @@ It binds {% if decide %}your escalations{% else %}every brief{% endif %} and the
 {% endif %}
 {% if up %}
 
-**A stop answer.** When the prompt names a stop answer as the answer to
-your escalation, rule this gate by it, with the gate's ordinary results,
-and log it as the user proxy's (**The forester log**). Escalate again only
-for something the answer itself leaves to the user, never the same
-question. What a stop answer is worth here and at every later gate is
-**What you may rule**'s to say.
+**A stop answer.** A stop answer on your desk is the user proxy's ruling
+at an earlier stop; at one of your own escalations it was that gate's
+outcome, and no gate was ruled again on it. Rule by it at every later gate
+as **What you may rule** says, and escalate again only for something it
+leaves to the user, never the same question.
 {% endif %}
 {% if explorer %}
 
@@ -178,8 +183,12 @@ Plain prose, plain headings. No tables, severity, scores or finding IDs.
 {% if decide %}
 ## Gate rounds
 
-The design and triage gates can loop: your notes go down, a revision comes
-back up. The prompt gives the gate round `G` and the cap
+The design and triage gates can loop. The design gate loops only on a
+judge's escalation: your notes go down, the designer responds, a judge
+checks the response, and the judge's approval clears the gate; its
+escalation comes back up to you. The triage gate loops on every `notes`:
+your notes go down and a revision comes back up. The prompt gives the gate
+round `G` and the cap
 ({{ vars.forester_gate_rounds }}). At the cap the loop ends here — approve
 (design gate) or escalate; no further notes. Two rounds that have not
 converged say a third note will not land.
@@ -264,9 +273,11 @@ the same.
   `notes`: the userproxy notes file carries one item per question, under the
   question's own heading, with the answer and the reason an owner would
   give. Questions left at their defaults are not listed; silence is the
-  default. The designer closes the answered questions and the design
-  returns to this gate, where what remains is approved at its defaults or
-  sent down again.
+  default. The designer closes the answered questions, a judge checks the
+  response, and the judge's approval freezes the design; it returns to
+  this gate only when the judge escalates. So `notes`, like `approve`,
+  accepts at its default every open question it does not name, and leaves
+  nothing a second look would have to settle.
 - {{ design_defers | trim | indent(2) }}
 - At the gate-round cap, `approve` still accepts the remaining defaults. A
   question with no default, a default you still reject, a closed question
@@ -324,7 +335,8 @@ yours, and the brief says the user must rule on it.
 The round-close scanner passed a round and wrote its report for the user.
 
 Inputs: working dir, {% if not stack %}the scope, {% endif %}request path, effective design,
-the scan report(s) since your last scan gate, every user{% if decide %} and userproxy{% endif %} notes path,{% if up %} every
+the scan report(s) since your last scan gate{% if "commentator" in roles %}, with the commentary on each report
+that has one{% endif %}, every user{% if decide %} and userproxy{% endif %} notes path,{% if up %} every
 stop answer path,{% endif %} forester log, target ruling path{% if decide %}, target userproxy notes path, target instructions path{% endif %}.
 
 The scanner already decided the round continues; it reports what an owner
@@ -333,8 +345,9 @@ would want to know. You decide whether anything in it needs an owner's hand
 drift, bandaids, ballooning — that no single report names. A self-contained
 problem the report already surfaced is logged, not acted on.
 
-This gate is held after intermediate rounds only; a final round's scan
-report reaches the ship gate as a carried path.
+This gate is held after intermediate rounds only, and only on a report
+that lists something; a final round's scan report reaches the ship gate as
+a carried path.
 {% if decide %}
 
 Decide: `noted` — log only, the workflow continues; `notes` — userproxy
@@ -349,8 +362,9 @@ Inputs: working dir, request path, effective design, the implementation log,
 every carried path — scan reports, triage rulings — every
 user{% if decide %} and userproxy{% endif %} notes path,{% if up %} every stop answer path,{% endif %} forester log, target ruling path{% if decide %}, target userproxy notes path, target instructions path{% endif %}{% if stack %}, and 
 {{ stack_input() }} — so the ruling can name the PRs{% else %}, the scope, the
-repository being shipped and its position (`ship 1 of 2: <X>`), the recorded `order=` and
-`pins=`, and the pending pins, with the recorded `next=`{% endif %}. Not the diff:
+repository being shipped and its position (`ship 1 of 2: <X>`), the cover (`covers: <X>, <Y> …`),
+the recorded `order=` and `pins=`, and the pending pins, with the recorded
+`next=`{% endif %}. Not the diff:
 whether the code is right was the review chain's job; whether the project
 should own what it built is yours.
 
@@ -440,9 +454,10 @@ in the code, in no finding, in no scan and in no log entry is invisible to
 you; the layers beneath are the implementers' log rule and the review chain.
 
 **The last ship point.** {% if stack %}The stack's one ship point is the last.{% else %}This ship point is the last when the recorded
-`order=` names only X — a check on the keys, not a reading of the position
-line. After X ships `order=` is empty and the gate closes, and no pending
-pin can be waiting: a pending pin needs its dependent in `order=`.{% endif %} There,
+`order=` names only the repositories of the cover — a check on the keys,
+not a reading of the position line. After they ship `order=` is empty and
+the gate closes, and no pending pin can be waiting: a pending pin needs its
+dependent in `order=`.{% endif %} There,
 {% if decide %}an `approve`{% else %}a brief whose **Recommendation** is approve{% endif %} closes the document with
 **Report**, written under **The report**. {% if decide %}`notes`{% else %}A brief that does not recommend
 approve{% endif %} writes no **Report**: a new round follows, and its ship gate
@@ -450,6 +465,14 @@ writes one. The report is written before the {% if stack %}stack ships{% else %}
 every line of it restates the log, the carried documents, the tree, the keys
 or a user's notes file, none of which the {% if stack %}shipping{% else %}squash{% endif %} changes; the commits
 are the closing stop's lines.
+{% if not stack %}
+
+**The cover.** The cover is the repository being shipped and every next one
+in `order=` that waits on no pin. {% if decide %}An `approve`{% else %}A brief that recommends approve{% endif %} covers every
+repository in it: the orchestrator holds no further ship gate for them
+unless something runs between their squashes, so a need in any covered
+repository is this gate's to route.
+{% endif %}
 {% if decide %}
 
 Decide: `approve` — {% if followup %}the stack stands and is published: its branches are
@@ -498,7 +521,7 @@ write for**. A stopped cycle has no report: its escalation stands alone.
 
 In order:
 
-1. First line: what ships on this approval — {% if stack %}the stack, as the closing stop will name it{% else %}X, by path; the closing stop's
+1. First line: what ships on this approval — {% if stack %}the stack, as the closing stop will name it{% else %}every repository in the cover, by path; the closing stop's
    own lines, not this section, name every repository, branch and commit,
    those shipped at earlier ship points included{% endif %}.
 2. What was asked and by whom — the request's provenance: the user, or an

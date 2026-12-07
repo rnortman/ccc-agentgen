@@ -257,7 +257,8 @@ PROVENANCE_READERS = {
     "designer",
     "design-reviewer",
     "forester",
-    "forester-commentator",
+    "commentator",
+    "big-picture-reviewer",
     "triage-forester",
     "scope-planner",
     "cycle-digester",
@@ -469,13 +470,9 @@ def test_designer_default_and_owner_notes_render(full, advise):
 
 def test_forestry_drift_names_the_assessment(rendered):
     """A departure the assessment declared and the gate ruled on is not drift."""
-    present = {role.id for role in rendered}
-    for role_id in ("forester", "forester-commentator"):
-        if role_id not in present:
-            continue
-        body = _body(rendered, role_id)
-        assert "**Request assessment** declared" in body, role_id
-        assert "launders nothing" in body, role_id
+    body = _body(rendered, "forester")
+    assert "**Request assessment** declared" in body
+    assert "launders nothing" in body
 
 
 TASKSTOP_SENTENCE = "Stopping a background `ccc run` or `ccc resume` with TaskStop is no exception"

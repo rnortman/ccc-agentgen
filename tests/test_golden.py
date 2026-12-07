@@ -20,6 +20,7 @@ from agentgen.cli import main
 from agentgen.deploy import deploy
 from agentgen.emit import MARKER_NAME, read_build
 from agentgen.model import HARNESS_KEYS, Variant, load_variant
+from agentgen.render import make_environment
 from conftest import (
     DEFAULT_CHECK,
     DEFAULTS_RULE,
@@ -194,7 +195,8 @@ PROJECT_ARCHITECTURE_PHASE = (
     " a cycle, order, size or priority. It fails where the finding shows a reading of the user's"
     " words foreclosed without a marked resolution: a resolution is what the document is for. - A"
     " disputed item's concrete fix is bounded to the document: you write no architecture of your"
-    " own. "
+    " own. - The reviewed copy is read as step 4 says: the architect's edits after the review are"
+    " yours to review. "
 )
 PROJECT_ARCHITECTURE_INPUTS = (
     ", or, in an architecture phase, the architecture document, with `project.md`, the spec it"
@@ -244,6 +246,16 @@ PROJECT_USER_PROXY_WORDING = (
         " `answered`: the answer is directions for the architect's revision — which resolution to take"
         " another way, which open question to settle and how — and the architect revises against it,"
         " citing it as yours.",
+    ),
+    (
+        "`answered` sends the answer down the route the table gives it.",
+        "`answered` sends the answer down the route the table gives it. A cycle that stopped at `build` on"
+        " a forester ruling, `forester-<mode>-…` among its lines, stopped at that gate, and your table's"
+        " row lists none of its words. They are `approve` at a ship gate, which ships; `noted` at a scan"
+        " gate, which continues; `adopt` or `restore` at a repo gate, whichever the ruling offers, which"
+        " is performed. Where one is your answer, `result` stays `answered` and one instructions item"
+        " reads this answer as that word. Otherwise the cycle sends the answer down the gate's own"
+        " route: at a ship gate, a change request; at a repo gate, the stop again.",
     ),
 )
 # In both project variants a build's designer may hand its chunk back, the
@@ -360,9 +372,33 @@ PROJECT_ORCHESTRATOR_WORDING = (
         "for `gate`, the primary document you surfaced; for `handback`, `<working dir>/handback.md`.",
     ),
 )
+PROJECT_BIG_PICTURE_REVIEWER_WORDING = (
+    (
+        "## The desk",
+        "This cycle is one chunk of a multi-cycle project. Read what the design reviewer reads:"
+        " `project.md` and the project dir, the latest state — the `state-c<N>.md` there with the"
+        " numerically highest `N` — the current architecture its **Architecture** section names, and"
+        " every `notes-…-user-…` file in the project dir. ## The desk",
+    ),
+    (
+        "- every `notes-…-user-…` file: the user's words;",
+        "- every `notes-…-user-…` file: the user's words; - `project.md` — the user's own words, the"
+        " brief — and the user's notes in the project dir; - the latest state and the current"
+        " architecture: an agent's;",
+    ),
+)
+PROJECT_COMMENTATOR_WORDING = (
+    (
+        "`forester-log.md` where one exists yet.",
+        "`forester-log.md` where one exists yet. `project.md`, the latest state, the current"
+        " architecture and the pick.",
+    ),
+)
 PROJECT_CHAIN_WORDING = {
     "designer": PROJECT_DESIGNER_WORDING,
     "design-reviewer": PROJECT_DESIGN_REVIEWER_WORDING,
+    "big-picture-reviewer": PROJECT_BIG_PICTURE_REVIEWER_WORDING,
+    "commentator": PROJECT_COMMENTATOR_WORDING,
 }
 PROJECT_WORDING = {
     PROJECT_STEM: {
@@ -424,7 +460,8 @@ STAGE_VOCABULARY = {
     "prepass-reviewer": ("prepass", "pre-pass"),
     "workflow-scanner": ("workflow-scan", "round-close scan"),
     "forester": ("forester", "userproxy"),
-    "forester-commentator": ("commentary",),
+    "commentator": ("commentary",),
+    "big-picture-reviewer": ("big-picture",),
     "coder": ("coder",),
     "coder-supervisor": ("supervisor",),
     "comment-rewriter": ("sweep",),
@@ -477,12 +514,13 @@ RESULTS = {
     # A project's build designer may hand its chunk back before designing it.
     "designer/project": {"written", "resume", "delta", "handback"},
     "design-reviewer": {"findings", "no-findings"},
+    "big-picture-reviewer": {"findings", "no-findings"},
     "prepass-reviewer": {"findings", "no-findings"},
     "citizen-reviewer": {"findings", "no-findings"},
     "tracer-reviewer": {"findings", "no-findings"},
     "test-reviewer": {"findings", "no-findings"},
     "judge": {"approved", "rework"},
-    "workflow-scanner": {"continue"},
+    "workflow-scanner": {"continue", "nothing-to-report"},
     "comment-rewriter": {"swept", "no-changes"},
     "eli5-explainer": {"written"},
     "explorer": {"written"},
@@ -492,7 +530,7 @@ RESULTS = {
     # Advise: `written`, naming the gate tokens it does not use. Decide: the gate tokens.
     "forester": {"written", "approve", "noted", "notes", "adopt", "restore"},
     "forester/decide": {"approve", "noted", "notes", "adopt", "restore"},
-    "forester-commentator": {"written"},
+    "commentator": {"written"},
     "sketcher": {"written"},
     "contrarian": {"written"},
     "triage-forester": {"ruled", "selected", "nothing"},
@@ -771,15 +809,19 @@ def _eli5_on_request_only(variant: Variant) -> bool:
 PAIR_CLAUDE_PHRASES = (
     "Issue both `ccc run` commands before waiting on either",
     "Nothing is routed until both launches are over",
-    "except the one pair",
+    "except the pairs **Paired launch** names",
 )
-PAIR_CODEX_PHRASE = "the forester first, the rendering second"
+PAIR_CODEX_PHRASE = "One after the other, in the serial order given"
+GATE_PAIR_PHRASE = "**Paired launch**, neither reading the other's output"
+WAVE_PAIR_PHRASE = "`tracer-reviewer` and `test-reviewer`, a **Paired launch** in that order"
+DESIGN_PAIR_PHRASE = "Phase `design` runs its two reviewers as a **Paired launch**, `big-picture-reviewer` first."
 
 
 def test_drivers_launch_one_task_at_a_time(builds):
     """A Codex driver can only wait on one `ccc` at a time; a Claude
-    orchestrator may overlap the design gate's brief and rendering, which
-    share nothing and commit nothing, and no other launches.
+    orchestrator overlaps only the pairs **Paired launch** names, which share
+    nothing and commit nothing: the design gate's brief and rendering, the
+    big-picture and design reviewers, and the tracer and test reviewers.
     """
     for build in builds.values():
         for driver in DRIVERS & set(build.by_id):
@@ -797,8 +839,11 @@ def test_drivers_launch_one_task_at_a_time(builds):
             flat = " ".join(role.body_for(harness).split())
             where = f"{build.stem}/orchestrator/{harness}"
             for phrase in PAIR_CLAUDE_PHRASES:
-                assert (phrase in flat) == (pair and harness == "claude"), f"{where}: {phrase}"
-            assert (PAIR_CODEX_PHRASE in flat) == (pair and harness != "claude"), where
+                assert (phrase in flat) == (harness == "claude"), f"{where}: {phrase}"
+            assert (PAIR_CODEX_PHRASE in flat) == (harness != "claude"), where
+            assert (GATE_PAIR_PHRASE in flat) == pair, where
+            assert WAVE_PAIR_PHRASE in flat, where
+            assert (DESIGN_PAIR_PHRASE in flat) == ("big-picture-reviewer" in build.by_id), where
 
 
 def test_eli5_is_rendered_only_where_the_user_holds_the_gate(builds):
@@ -1127,6 +1172,8 @@ def test_orchestrator_names_owner_notes_at_designer_respond(builds):
             assert f"the user-notes path named {OWNER_NOTES_LABEL}" in flat, where
             assert (userproxy_to_designer in flat) == decides, where
             proxy = " or userproxy notes path" if decides else ""
+            if "user-proxy" in build.by_id:
+                proxy += " or stop answer path"
             review_chain = f"user notes path{proxy} among them is handed {OWNER_NOTES_LABEL}"
             assert review_chain in flat, where
 
@@ -2010,12 +2057,12 @@ def test_driver_spike_launch_names_no_exploration(builds):
     assert seen
 
 
-def test_forester_commentator_cannot_reach_the_code(builds):
+def test_commentator_cannot_reach_the_code(builds):
     seen = 0
     for build in builds.values():
-        if "forester-commentator" in build.by_id:
+        if "commentator" in build.by_id:
             seen += 1
-            assert build.by_id["forester-commentator"].frontmatter["tools"] == ["Read", "Write"], build.stem
+            assert build.by_id["commentator"].frontmatter["tools"] == ["Read", "Write"], build.stem
     assert seen
 
 
@@ -3553,7 +3600,7 @@ def test_proxies_rule_what_a_later_cycle_can_undo(builds):
 
 def test_forester_rules_by_stop_answers(builds):
     """The deciding cycle forester takes every stop answer as an input, rules
-    a relaunched gate by one, logs it as the user proxy's and lists it in
+    every later gate by one, logs it as the user proxy's and lists it in
     the report; a gate cap does not say the question is the user's.
     """
     for build in builds.values():
@@ -3573,7 +3620,11 @@ def test_forester_rules_by_stop_answers(builds):
             assert "Where the departure cannot be undone, escalate instead, as **What you may rule** says." in flat, where
             assert "A logged ruling is a decision, not a caveat." in flat, where
             assert "A ruling you would want the user to re-examine" not in flat, where
-            assert "**A stop answer.** When the prompt names a stop answer as the answer to your escalation" in flat, where
+            assert (
+                "**A stop answer.** A stop answer on your desk is the user proxy's ruling at an earlier stop; at"
+                " one of your own escalations it was that gate's outcome, and no gate was ruled again on it."
+            ) in flat, where
+            assert "When the prompt names a stop answer as the answer to your escalation" not in flat, where
             assert "never the same question" in flat, where
             assert "A stop answer the log has not recorded gets its entry the same way, first, `By: user-proxy`" in flat, where
             for mode in ("## Mode: design", "## Mode: triage", "## Mode: scan", "## Mode: ship"):
@@ -3627,17 +3678,33 @@ def test_user_proxy_frontmatter_pins(builds):
         assert front["codex_model"] == forester["codex_model"] == "gpt-6-astra", build.stem
 
 
-# The orchestrator's sections a stop answer may be named in: it goes to
-# forester gates and the closing stop, never to a designer, worker, reviewer
-# or judge launch.
+# The orchestrator's sections a stop answer may be named in: it goes down
+# the route its gate's `notes` take and to every later forester gate, never
+# to a worker launch.
 STOP_ANSWER_SECTIONS = {
     "## Information boundary",
     "## Artifacts and their names",
     "## State you track",
     "### Ship gate — final round only",
+    "### Review chain",
     "### Forester gate",
     "### Stop proxy",
+    "### Commentary",
 }
+# Each gate's row in the user proxy's stop table: its reply words and what
+# they do, and where `answered` goes.
+STOP_PROXY_TABLE = {
+    "design": "| design | — | to the designer as owner's notes, then a judge; approving or not |",
+    "triage": "| triage | — | to designer triage again, + the forester's ruling |",
+    "scan": "| scan | `noted`: continue | to designer triage, + the scan report and the forester's ruling |",
+    "ship": "| ship | `approve`: ship | to the gate's change step as the change request |",
+}
+STOP_PROXY_REPO_ROW = "| repo | `adopt`, `restore`, those on the table: performed | not accepted |"
+USER_PROXY_REPLY_ROW = "| user-proxy | `answered`, or a reply word the prompt listed (**Stop proxy**), + commit | — | `orch=` |"
+STOP_PROXY_FAILURE_ROUTE = (
+    "3. `ESCALATE`, a missing or unparsable line or any result other than `answered` or a reply word the"
+    " prompt listed, or `answered` at a repo stop, after **Ask again**; or a launch not recovered"
+)
 
 
 def _sections_naming(body: str, phrase: str) -> set[str]:
@@ -3648,8 +3715,9 @@ def _sections_naming(body: str, phrase: str) -> set[str]:
 def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
     """Every `ESCALATE` stop after setup meets the user proxy unless the
     cycle is attended or the answers per stop reached their cap; a gate
-    stop's answer goes back to a relaunched gate, a direct stop's to the
-    step that stopped, and the closing stop lists it.
+    stop's reply is the gate's outcome: a reply word clears it, and an
+    answer goes down as the forester's notes would. A direct stop's answer
+    goes to the step that stopped, and the closing stop lists it.
     """
     seen = set()
     for stem in REVIEW_CHAIN_STEMS:
@@ -3672,24 +3740,41 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
                 f"when **attended** is `yes`, or when **proxy answers** has reached {cap}.",
                 "`ccc run user-proxy`: + `forester-log.md`, + every user notes and userproxy notes path,"
                 " + every stop answer path, + target `stop-answer-k<K>.md`. − log path.",
-                "The prompt lists no reply words.",
                 "A gate stop: + the gate's mode, + the forester's ruling path, named as the escalation",
+                "+ the table's header and the gate's row, verbatim.",
                 "A direct stop: + the words \"direct stop\", + the lines the stop surfaces, verbatim,"
-                " + its document, where it has one.",
-                "`answered` → `orch=` → **Instructions for you**; then the target joins the stop answers;"
-                " proxy answers += 1.",
-                "at a design or triage gate `G` = 1",
-                "id the escalated gate's id followed by `-s<K>`",
+                " + its document, where it has one; the prompt lists no reply words.",
+                "| Gate | Reply words | `answered` |",
+                STOP_PROXY_REPO_ROW,
+                "2. `answered`, or a reply word the prompt listed → `orch=` → **Instructions for you**; the target"
+                " joins the stop answers; proxy answers += 1.",
+                "at a design or triage gate `G` = 1; the reply routes as the forester's would, the stop answer"
+                " in place of its userproxy notes",
+                "nobody rules the gate again.",
                 "A direct stop: the step that stopped, again.",
+                STOP_PROXY_FAILURE_ROUTE,
                 "surfacing the user proxy's target path as well when the file exists",
                 "The status line is the stop's own.",
-                "never joins the carried paths",
                 "**A parent's answer.** Under a parent driver, a turn of its fixed words — \"The user proxy"
                 " answered this stop on the user's behalf; …\" — is its user proxy's `answered`",
                 "the path they call instructions as `orch=`; proxy answers is not counted.",
+                "At a gate stop the instructions may name a reply word, which routes as that word; at a repo"
+                " stop naming no repair, the route's stop.",
                 "At a stop of **Setup**: no **HEAD check**, the instructions, then the step that stopped, again.",
+                "**Where a stop answer goes.** On from its route as userproxy notes travel, and to every later"
+                " **Forester gate** and user proxy launch; never to a `notes-…-user-…` path.",
             ):
                 assert phrase in stop, f"{where}: {phrase}"
+            for mode, row in STOP_PROXY_TABLE.items():
+                assert (row in stop) == _forester_gate(build.variant, mode), f"{where}: {mode}"
+            assert ("at `answered` **Commentary** on it first" in stop) ==("commentator" in build.variant.roles), where
+            for phrase in (
+                "`-s<K>`",
+                "Its reply is routed as the escalated gate's would have been",
+                "never joins the carried paths",
+                "To forester gates and nowhere else",
+            ):
+                assert phrase not in flat, f"{where}: {phrase}"
             for phrase in ("answered gates", "it reads documents, not code", "a gate gets one stop answer"):
                 assert phrase not in flat, f"{where}: {phrase}"
             gate = _section(body, "### Forester gate")
@@ -3701,13 +3786,18 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
                 triage = _section(body, "### Triage — every post-freeze stop")
                 assert "The gate's `ESCALATE` → **Stop proxy**; its stop: STOP" in triage, where
                 assert "To the user, through **Stop proxy**:" in triage, where
-            assert "| user-proxy | `answered`, + commit | — | `orch=` |" in flat, where
+            assert USER_PROXY_REPLY_ROW in flat, where
             assert "| **attended** | `yes` when **Setup** step 1 recorded the word, else `no` |" in flat, where
             assert "| **stop answers** | none |" in flat, where
             assert (
-                "| **proxy answers** | 0 | += 1 at each user proxy `answered` (**Stop proxy**); 0 when the stop"
-                " it answered is behind you"
+                "| **proxy answers** | 0 | += 1 at each such reply;"
+                " 0 when the stop it answered is behind you — its gate clears: the forester's or the user"
+                " proxy's `approve`"
             ) in flat, where
+            assert ("at a design gate the judge's `approved`" in flat) == _forester_gate(build.variant, "design")
+            assert "| **stop answers** | none | each user proxy reply **Stop proxy** step 2 routes adds its target path |" in flat
+            assert "that is not `ESCALATE`" not in flat, where
+            assert ", stop answers, and the commentary on any of them to list at the next gate" in flat, where
             assert "`stops answered by the user proxy: <path> …`" in flat, where
             assert ", the `stops answered by the user proxy:` line" in flat, where
             assert "Transcribe the forester's words or the user proxy's" in flat, where
@@ -3715,8 +3805,6 @@ def test_orchestrator_puts_a_forester_escalation_to_the_user_proxy(builds):
             naming = _raw_section(body, "## Artifacts and their names")
             naming = " ".join(naming.split())
             assert "- User proxy: `stop-answer-k<K>.md`, one per stop it took." in naming, where
-            assert "takes the escalated gate's id followed by `-s<K>`" in naming, where
-            assert "a document's last `K` orders it among its mode's as they were written" in naming, where
             assert (
                 "Neither a `userproxy-` path nor a `stop-answer-` path is ever a user's words, and a"
                 " `notes-…-user-…` path is never an agent's."
@@ -3828,7 +3916,9 @@ def test_project_driver_puts_agent_stops_to_the_user_proxy(builds):
             assert line in record, f"{where}: {line}"
         assert "`stop answered` and `stop passed up` lines skipped, decides where the loop re-enters" in flat
         assert "| **P** | 0, or on resume the count of cycle `C`'s `stop answered` lines |" in flat, where
-        assert flat.count("every `stop-answer-c<C>-…` path") == 5, where
+        # The user proxy, the pick review's reviewer and judge, the scope planner
+        # and the commentator are each handed them once.
+        assert flat.count("every `stop-answer-c<C>-…` path") == 6, where
         assert "grep -E 'stop (answered|passed up): ' <project dir>/driver-record.md`" in flat, where
         assert '"stops the project\'s user proxy took in your name"' in flat, where
         # A build's own stop answers sit in its cycle dir, never in the record.
@@ -4014,7 +4104,7 @@ def test_project_pick_is_reviewed_before_it_runs(builds):
         assert "`skip` →" not in respond, where
         assert "`ccc run judge`, pick phase, round `A`" in judge, where
         assert 'round 2 told "round 2 — approved or escalate only"' in judge, where
-        assert "`rework` on round 1 → `A` = 2, item 2." in judge, where
+        assert "`rework` on round 1 → `A` = 2, **Commentary** on the verdict, then item 2." in judge, where
         assert judge.count("`A` = 2") == 1, where
         assert "`rework` on round 2 is a missing status line" in judge, where
         assert "review escalated: judge <target>`" in judge, where
@@ -4278,7 +4368,7 @@ def test_architecture_reviewer_reviews_in_the_users_three_lanes(builds):
             for phrase in (
                 "categories here: `intent-`, `rules-`, `lazy-`",
                 '**`intent-` — "What would the user say?"**',
-                '**`rules-` — "Putting rules in the user\'s mouth"**',
+                '**`rules-` — "Putting rules in the user\'s mouth."**',
                 '**`lazy-` — "Laziness and rubber-stamping."**',
                 "There should be a very high bar for writing a rule that the user did not speak.",
                 "Simplification of implementation is good. Simplification of what the user asked for is not.",
@@ -4291,6 +4381,273 @@ def test_architecture_reviewer_reviews_in_the_users_three_lanes(builds):
                 assert phrase in flat, f"{where}: {phrase}"
             assert spawn_references(body) == set(), where
 
+
+
+def _lenses() -> dict[str, str]:
+    """Each of the user's four lenses as `partials/lenses.md.j2` renders it."""
+    module = make_environment(TEMPLATES).get_template("partials/lenses.md.j2").make_module({})
+    return {lens_id: str(module.lens(lens_id)) for lens_id in ("intent", "rules", "lazy", "pedant")}
+
+
+# One sentence of the user's own words per lens, as the user wrote it.
+LENS_USER_SENTENCE = {
+    "intent": "How is this new feature or whatever *actually going to be used* and does this design or code"
+    " suit that?",
+    "rules": "There should be a very high bar for writing a rule that the user did not speak.",
+    "lazy": "Simplification of implementation is good. Simplification of what the user asked for is not.",
+    "pedant": 'A finding whose solution would make the system worse should simply be ignored. No tracker'
+    ' entry, no code "fix".',
+}
+LENS_ROLES = {
+    "architecture-reviewer": ("intent", "rules", "lazy"),
+    "big-picture-reviewer": ("intent", "rules", "lazy", "pedant"),
+    "commentator": ("intent", "rules", "lazy", "pedant"),
+}
+# Roles that ship together or not at all, and the variants built without them
+# on purpose (tracked in TODO.md).
+INTENT_ROLES = ("big-picture-reviewer", "commentator")
+INTENT_ROLES_DEFERRED = (LITE_STEM, FREEFORM_STEM, TRIAGE_STEM)
+INTENT_ROLES_TODO = "intent-roles-in-lite-freeform-todo-triage"
+
+
+def test_lens_roles_quote_the_users_lenses_from_one_partial(builds):
+    """Every role that reads through the user's lenses renders each one it uses
+    byte for byte from the shared partial, and no other lens.
+    """
+    lenses = _lenses()
+    for lens_id, text in lenses.items():
+        assert text.startswith(f"**`{lens_id}-` — "), lens_id
+        assert '"** The user: "' in text, lens_id
+        assert LENS_USER_SENTENCE[lens_id] in " ".join(text.split()), lens_id
+    seen = set()
+    for build in builds.values():
+        for role_id, used in LENS_ROLES.items():
+            if role_id not in build.by_id:
+                continue
+            seen.add(role_id)
+            for name, body in build.bodies(role_id):
+                where = f"{build.stem}/{name}"
+                for lens_id, text in lenses.items():
+                    assert (body.count(text) == 1) == (lens_id in used), f"{where}: {lens_id}"
+                assert ("`pedant-`" in body) == ("pedant" in used), where
+    assert seen == set(LENS_ROLES)
+
+
+def test_intent_roles_run_where_the_commentator_ran(builds):
+    """The big-picture reviewer and commentator ship together, on Opus, in every
+    variant but the three deliberately left out; those carry the tracker comment
+    instead.
+    """
+    for stem, build in builds.items():
+        present = {role_id for role_id in INTENT_ROLES if role_id in build.by_id}
+        assert present in (set(), set(INTENT_ROLES)), stem
+        assert "forester-commentator" not in build.by_id, stem
+        if stem in INTENT_ROLES_DEFERRED:
+            assert not present, stem
+            assert f"TODO({INTENT_ROLES_TODO})" in (VARIANTS / f"{stem}.toml").read_text(encoding="utf-8"), stem
+        elif "orchestrator" in build.by_id or "project-orchestrator" in build.by_id:
+            assert present == set(INTENT_ROLES), stem
+        if not present:
+            continue
+        design_reviewer = build.by_id["design-reviewer"].frontmatter
+        for role_id in INTENT_ROLES:
+            front = build.by_id[role_id].frontmatter
+            assert front["model"] == "claude-opus-5-5[1M]", f"{stem}/{role_id}"
+            assert front["codex_model"] == design_reviewer["codex_model"], f"{stem}/{role_id}"
+            assert front["effort"] == "medium", f"{stem}/{role_id}"
+    todo = (REPO_ROOT / "TODO.md").read_text(encoding="utf-8")
+    assert f"## `{INTENT_ROLES_TODO}`" in todo
+
+
+def test_big_picture_reviewer_reviews_through_four_lenses(builds):
+    """The big-picture reviewer holds the architecture reviewer's tools, files
+    findings in all four lanes, spawns nothing and leaves the detail
+    fact-check to the design reviewer.
+    """
+    seen = 0
+    for build in builds.values():
+        if "big-picture-reviewer" not in build.by_id:
+            continue
+        seen += 1
+        reviewer = build.by_id["big-picture-reviewer"].frontmatter
+        assert reviewer["tools"] == builds[PROJECT_STEM].by_id["architecture-reviewer"].frontmatter["tools"]
+        for name, body in build.bodies("big-picture-reviewer"):
+            flat = " ".join(body.split())
+            where = f"{build.stem}/{name}"
+            for phrase in (
+                "categories here: `intent-`, `rules-`, `lazy-`, `pedant-`",
+                "The big-picture reviewer cannot get lost in details and still think big-picture.",
+                "you spawn no explorers",
+                "the design reviewer holds those",
+                "A finding of yours that is itself a gotcha is the failure the `pedant-` lane names.",
+                "Every claim about the code carries `path:line`",
+                "**A delta.** The lenses apply to the delta, to the change input that called for it, and to"
+                " the composite",
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            assert spawn_references(body) == set(), where
+            stack = _is_stack(build)
+            followup = stack and "pr-liaison" in build.variant.roles
+            decide = "forester" in build.variant.roles and _decide(build.variant)
+            assert ("- every `pr-comments-*` file: human reviewers' words;" in flat) == followup, where
+            assert ("- every userproxy notes file: the forester's" in flat) == decide, where
+            assert ("- every stop answer: the user proxy's" in flat) == ("user-proxy" in build.variant.roles), where
+            assert ("its feasibility and **Stack** section: the design reviewer holds those" in flat) == stack, where
+            assert ("its feasibility, **Scope** section and pins: the design reviewer holds those" in flat) == (
+                not stack
+            ), where
+        for name, body in build.bodies("orchestrator") if "orchestrator" in build.by_id else ():
+            flat = " ".join(body.split())
+            followup = _is_stack(build) and "pr-liaison" in build.variant.roles
+            assert (
+                "Every `big-picture-reviewer` and `design-reviewer` launch and its `designer` **respond** add"
+                " every `pr-comments-*` path, never as notes." in flat
+            ) == followup, f"{build.stem}/{name}"
+    assert seen
+
+
+COMMENTATOR_PROVENANCE = (
+    "`Provenance: written by the commentator, an agent, about <file name of each findings document>;"
+    " not the user.`"
+)
+COMMENTATOR_DISCLAIMER = (
+    '"The commentator reads no code and traces no logic in detail. This commentary is not a ruling:'
+    " whoever acts on the findings decides with its own judgement, informed by it, and checks every"
+    ' fact against the source itself."'
+)
+
+
+def test_commentator_file_opens_with_provenance_and_disclaimer(builds):
+    """The commentary file opens with a provenance line and the user's
+    disclaimer, points no question at a tracker entry, and treats only the
+    user's words as closing a question.
+    """
+    seen = 0
+    for build in builds.values():
+        for name, body in build.bodies("commentator") if "commentator" in build.by_id else ():
+            seen += 1
+            flat = " ".join(body.split())
+            where = f"{build.stem}/{name}"
+            for phrase in (
+                COMMENTATOR_PROVENANCE,
+                COMMENTATOR_DISCLAIMER,
+                '"No commentary."',
+                'The two answers a question may point at are "do it now" and "do not do it".',
+                "**Only the user's own words close a question.**",
+                "a finding reopens a decision the user made, quoted",
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            assert flat.index(COMMENTATOR_PROVENANCE) < flat.index(COMMENTATOR_DISCLAIMER), where
+            assert "decision the design or the user already made" not in flat, where
+    assert seen
+
+
+# A sentence of `partials/commentary-context.md.j2`, present iff the partial is.
+COMMENTARY_CONTEXT_SENTINEL = (
+    "It is an agent's questions about the findings, asked through the user's four lenses by an agent"
+    " that read no code."
+)
+COMMENTARY_READERS = (
+    "designer", "implementer", "planner", "scope-planner", "architect", "judge", "forester",
+    "user-proxy", "design-reviewer", "big-picture-reviewer",
+)
+# Readers handed commentary only when they respond to findings: a body that
+# renders no respond mode carries none.
+COMMENTARY_RESPOND_READERS = ("implementer", "planner", "scope-planner", "architect")
+
+
+def test_every_reader_of_findings_reads_commentary_as_an_agents(builds):
+    """Every role that can be handed a findings document with its commentary
+    is told what commentary is, and the designer in every mode; no rendered
+    body calls commentary the owner's.
+    """
+    seen = set()
+    for build in builds.values():
+        commentator = "commentator" in build.by_id
+        for role in build.roles:
+            for name, body in build.bodies(role.id):
+                flat = " ".join(body.split())
+                where = f"{build.stem}/{name}"
+                assert "the owner's questions" not in flat, where
+                if role.id not in COMMENTARY_READERS:
+                    continue
+                expected = commentator and (
+                    role.id not in COMMENTARY_RESPOND_READERS or "## Mode: respond" in flat
+                )
+                assert (COMMENTARY_CONTEXT_SENTINEL in flat) == expected, where
+                if expected:
+                    seen.add(role.id)
+        if commentator:
+            for name, body in build.bodies("designer"):
+                flat = " ".join(body.split())
+                assert flat.index(COMMENTARY_CONTEXT_SENTINEL) < flat.index("## Mode: draft"), f"{build.stem}/{name}"
+    assert seen == set(COMMENTARY_READERS)
+
+
+COMMENTARY_PLACEMENT = (
+    "Otherwise **Commentary** for step `<phase>-r<R>-a1`, on the notes of every reviewer that replied"
+    " `findings`",
+    "`rework` → **Commentary** on the verdict → one rework: **Respond step** `<phase>-r<R>-a2`"
+    " (+ verdict path, + its commentary)",
+    "Rework spans both waves: **Commentary** on the round-1 verdict, then **Respond step** `deep-r<R>-a2`",
+    "`continue` → **Commentary** on the report; carry both paths forward.",
+    "`ESCALATE` → **Commentary** on the report → **Triage** with the report and its commentary as"
+    " triggering documents",
+    "A round-1 `rework` verdict is one; nothing a rework step writes is.",
+    "The commentary goes wherever its document goes, carried paths included.",
+)
+COMMENTARY_ON_FORESTER_NOTES = (
+    "`notes` → **Commentary** on the userproxy notes, then sends the userproxy notes file and its"
+    " commentary down the path the user's own notes would take"
+)
+BIG_PICTURE_NO_COMMENTARY = "but `big-picture-reviewer`: when only it did, no commentary runs."
+PROJECT_COMMENTARY_ON_NOTES = "`findings` → `A` = 1, **Commentary** on the review notes"
+PROJECT_COMMENTARY_ON_VERDICT = "`rework` on round 1 → `A` = 2, **Commentary** on the verdict"
+
+
+def test_commentary_runs_after_every_findings_document(builds):
+    """Commentary follows every review wave with findings, a round-1 `rework`
+    verdict, the workflow scan and the forester's notes, and travels with its
+    document; the big-picture reviewer's notes get none, and a driver without
+    the commentator names no commentary step.
+    """
+    seen = set()
+    for stem, build in builds.items():
+        commentator = "commentator" in build.by_id
+        for name, body in build.bodies("orchestrator") if "orchestrator" in build.by_id else ():
+            flat = " ".join(body.split())
+            where = f"{stem}/{name}"
+            if not commentator:
+                assert "**Commentary**" not in flat, where
+                continue
+            seen.add("orchestrator")
+            for phrase in COMMENTARY_PLACEMENT:
+                assert phrase in flat, f"{where}: {phrase}"
+            assert (BIG_PICTURE_NO_COMMENTARY in flat) == ("big-picture-reviewer" in build.by_id), where
+            assert (COMMENTARY_ON_FORESTER_NOTES in flat) == _decide(build.variant), where
+            assert "never on a rework step" not in flat, where
+        for name, body in build.bodies("project-orchestrator") if "project-orchestrator" in build.by_id else ():
+            flat = " ".join(body.split())
+            where = f"{stem}/{name}"
+            reviews = 2 if "scope-reviewer" in build.by_id else 1
+            assert flat.count(PROJECT_COMMENTARY_ON_NOTES) == reviews, where
+            assert flat.count(PROJECT_COMMENTARY_ON_VERDICT) == reviews, where
+            assert "| commentator | `written` |" in flat, where
+            assert "target `<project dir>/commentary-<basename of the findings path>`" in flat, where
+            assert "nothing a round-2 launch writes gets one" in flat, where
+            assert flat.count(" every commentary path of this ") == 2 * reviews, where
+            for phrase in (
+                "Its file goes wherever its findings document goes: to the responder, the judge"
+                + (", the user proxy" if "user-proxy" in build.by_id else "")
+                + " and the gate's surface.",
+                "whichever of the review notes, the last dispositions, the commentary and the last verdict exist",
+                "`written` → the step continues.",
+                "Anything else, after **Ask again** → STOP, surface the target path and the session id, end turn.",
+                "`skip` → the step continues without the commentary; `stop` → **End**.",
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            seen.add("project-orchestrator")
+    assert seen == {"orchestrator", "project-orchestrator"}
 
 def test_judge_architecture_phase_renders_only_in_projects(builds):
     """Both project variants' judges weigh an architecture review; only
@@ -4868,7 +5225,7 @@ SCOPE_ROLES = {
 }
 SCOPE_SHORT_FORM_ROLES = {"comment-rewriter", "changelog-author"}
 NO_SCOPE_ROLES = {
-    "eli5-explainer", "explorer", "forester-commentator", "site-remover", "sketcher", "contrarian",
+    "eli5-explainer", "explorer", "commentator", "big-picture-reviewer", "site-remover", "sketcher", "contrarian",
     "triage-clerk", "pr-assembler", "pr-liaison", "scope-planner", "scope-reviewer", "architect",
     "architecture-reviewer",
 }
@@ -5179,6 +5536,9 @@ def test_forester_log_records_user_notes_in_both_autonomies(builds):
 
 
 def test_final_round_skips_the_forester_scan_gate(builds):
+    """The scan gate is held after an intermediate round, and only on a
+    report that lists something: `nothing-to-report` goes straight on.
+    """
     seen = False
     for build in builds.values():
         variant = build.variant
@@ -5192,6 +5552,8 @@ def test_final_round_skips_the_forester_scan_gate(builds):
                 held = "On an intermediate round, then **Forester gate**, mode scan"
                 assert (held in scan) == fg_scan, where
                 assert ("On a final round the step ends there" in scan) == fg_scan, where
+                assert "`nothing-to-report` → carry the report path forward;" in scan, where
+                assert "no scan gate: the step after the scan." in scan, where
                 if fg_scan and _is_stack(build):
                     seen = True
                     assert "the round-close scan (and, on an intermediate round, its gate)" in flat, where
@@ -5200,6 +5562,10 @@ def test_final_round_skips_the_forester_scan_gate(builds):
             for name, body in build.bodies("forester"):
                 scan = " ".join(_raw_section(body, "## Mode: scan").split())
                 assert "This gate is held after intermediate rounds only" in scan, f"{build.stem}/{name}"
+                assert "and only on a report that lists something" in scan, f"{build.stem}/{name}"
+        for name, body in build.bodies("workflow-scanner") if "workflow-scanner" in build.by_id else ():
+            flat = " ".join(body.split())
+            assert '`nothing-to-report` — the report is the decision line and "Nothing to report."' in flat, name
     assert seen, "no stack variant holds the forester scan gate"
 
 
@@ -5288,7 +5654,7 @@ def test_report_closes_the_last_ship_document(builds):
             last = ship[ship.index("**The last ship point.**") :]
             last = last[: last.index("are the closing stop's lines.")]
             assert "closes the document with **Report**" in last, where
-            assert ("the recorded `order=` names only X" in last) == (not stack), where
+            assert ("the recorded `order=` names only the repositories of the cover" in last) == (not stack), where
             no_report = (
                 "`notes` writes no **Report**" if decide
                 else "A brief that does not recommend approve writes no **Report**"
@@ -5623,21 +5989,128 @@ def test_commit_readers_are_told_of_the_comment_sweep(builds):
 
 
 JUDGE_REVIEW_HEADING = "**Unreviewed-commit review**"
+JUDGE_TEXT_REVIEW = (
+    "In a phase that reviews a document it is the responder's edits to the document after the"
+    " reviewers, or the gate, read it: nobody but you reads them before the gate.",
+    "- **Reviewed copy** — in a phase that reviews a document, a copy of it as the reviewers or the"
+    " gate last saw it.",
+    "Given a reviewed copy, **review the unreviewed text.** `diff -u <reviewed copy> <document>`:"
+    " that diff is the text's only review.",
+    "Per changed passage: is it true against the code and the request; does it do what its disposition"
+    " says and nothing more; does it contradict another section, or a frozen one it does not supersede;"
+    " does it settle a reading of the user's words, add a rule or requirement, or narrow a request item"
+    " that no finding or owner's note asked for?",
+    "round 2 diffs against the same copy, so its range includes the rework's edits.",
+    "Given a reviewed copy the section is **Unreviewed-text review**",
+    "Omit the section only when the prompt gave neither a reviewed HEAD nor a reviewed copy.",
+)
+# Every design-phase respond a judge follows, in the cycle orchestrator.
+REVIEWED_COPY_CALLS = (
+    "design phase: **Reviewed copy**, then `designer`, **respond** mode",
+    "For the latter two: **Reviewed copy**; `designer` **respond**",
+)
+
+
+JUDGE_NO_DEFAULT_RULE = (
+    'When the prompt says "your approval clears the design gate", no gate reads the document after you.'
+    " So a document that still holds an open question marked **No default** is an escalation, whatever"
+    " else you find."
+)
+JUDGE_CLEARS_GATE_LAUNCH = (
+    ', + the words "your approval clears the design gate" → `judge-verdict-design-r<R>-a1.md`.',
+    "+ the reviewed copy and those words to round 2",
+)
+
+
+def test_design_gate_closes_on_the_judges_approval(builds):
+    """A deciding forester's design `notes` go to the designer and a judge,
+    whose approval clears the gate; only the judge's escalation brings the
+    gate back to the forester, and that judge escalates an open **No
+    default** question.
+    """
+    seen = set()
+    for build in builds.values():
+        decide_design = _forester_holds_design(build.variant, "decide")
+        for name, body in build.bodies("orchestrator") if "orchestrator" in build.by_id else ():
+            flat = " ".join(body.split())
+            where = f"{build.stem}/{name}"
+            assert "Judge `approved` is not forester approval" not in flat, where
+            assert ("- `approved` → the gate clears, as on `approve`." in flat) == decide_design, where
+            assert (
+                "- `ESCALATE` → `G` += 1; **Forester gate** again, + that verdict as the escalation verdict"
+                in flat
+            ) == decide_design, where
+            assert "forester gate again" not in flat, where
+            for phrase in JUDGE_CLEARS_GATE_LAUNCH:
+                assert flat.count(phrase) == int(decide_design), f"{where}: {phrase}"
+            assert flat.count("your approval clears the design gate") == int(decide_design), where
+            if decide_design:
+                seen.add("orchestrator")
+                assert "+= 1 at a design gate each time the judge escalates the response to its notes" in flat, where
+        for name, body in build.bodies("judge") if "judge" in build.by_id else ():
+            flat = " ".join(body.split())
+            assert (JUDGE_NO_DEFAULT_RULE in flat) == decide_design, f"{build.stem}/{name}"
+            assert "When the owner's notes are a userproxy notes file" not in flat, f"{build.stem}/{name}"
+        for name, body in build.bodies("forester") if "forester" in build.by_id else ():
+            flat = " ".join(body.split())
+            where = f"{build.stem}/{name}"
+            assert ("it returns to this gate only when the judge escalates" in flat) == decide_design, where
+            assert ("The design gate loops only on a judge's escalation" in flat) == decide_design, where
+            assert "where what remains is approved at its defaults or sent down again" not in flat, where
+            if decide_design:
+                seen.add("forester")
+    assert seen == {"orchestrator", "forester"}
+
+
+def test_judge_gets_a_copy_of_the_document_the_reviewers_saw(builds):
+    """Before every design-phase respond a judge follows, the orchestrator
+    copies the document, never opening it, and hands the copy to the judge;
+    a rework step takes none. The project driver does the same for the
+    architect's first response.
+    """
+    for stem in REVIEW_CHAIN_STEMS:
+        build = builds[stem]
+        decide_design = _forester_holds_design(build.variant, "decide")
+        followup = "pr-liaison" in build.by_id
+        for name, body in build.bodies("orchestrator"):
+            where = f"{stem}/{name}"
+            flat = " ".join(body.split())
+            procedure = " ".join(_section(body, "### Reviewed copy").split())
+            assert "`cp -- <document> <working dir>/reviewed-design-r<R>.md`" in procedure, where
+            assert "a judge follows, never a rework step (`a2`)" in procedure, where
+            assert "A failed `cp` is **A stop no section names**." in procedure, where
+            assert "**Six write exceptions, all pure transcription:**" in flat, where
+            assert "a byte-for-byte copy of the document under review to `reviewed-design-r<R>.md`" in flat, where
+            for phrase in REVIEWED_COPY_CALLS:
+                assert phrase in flat, f"{where}: {phrase}"
+            assert ("`notes` → bump design `R`; **Reviewed copy**;" in flat) == decide_design, where
+            assert flat.count("→ **Reviewed copy**; `designer` **respond**") == (2 if followup and not decide_design else 0), where
+            assert "the document and its reviewed copy" in flat, where
+    for stem in PROJECT_EMBEDS:
+        for name, body in builds[stem].bodies("project-orchestrator"):
+            flat = " ".join(body.split())
+            assert "`cp -- <architecture path> <project dir>/reviewed-architecture-c<C>.md`" in flat, name
+            assert "the reviewed copy `<project dir>/reviewed-architecture-c<C>.md`" in flat, name
 
 
 def test_judge_reviews_the_commits_no_reviewer_saw(builds):
-    """The judge is told it is the only code review of the post-wave commits."""
+    """The judge is told it is the only code review of the post-wave commits,
+    and the only review of a design-phase responder's text.
+    """
     for build in builds.values():
         if "judge" not in build.by_id:
             continue
-        assert "code-reviews the fixes no reviewer saw" in build.by_id["judge"].frontmatter["description"]
+        assert "reviews the fixes no reviewer saw" in build.by_id["judge"].frontmatter["description"]
+        assert "code-reviews" not in build.by_id["judge"].frontmatter["description"]
         prepass = "prepass-reviewer" in build.by_id
         for name, body in build.bodies("judge"):
             where = f"{build.stem}/{name}"
             flat = " ".join(body.split())
             assert "nobody but you reads them before they ship" in flat, where
             assert "the only one they get" in flat, where
-            assert "4. **Review the unreviewed commits.**" in flat, where
+            assert "4. In a code phase, **review the unreviewed commits.**" in flat, where
+            for phrase in JUDGE_TEXT_REVIEW:
+                assert phrase in flat, f"{where}: {phrase}"
             assert f"4. {JUDGE_REVIEW_HEADING} —" in flat, where
             assert "not a fresh review" not in flat, where
             assert "Unreviewed-commit scan" not in flat, where
@@ -5866,6 +6339,107 @@ def test_forester_ship_gate_checks_the_keys_against_the_scope(builds):
                 assert outcome in mode, where
 
 
+SHIP_COVER_PHRASES = (
+    "**Cover.** X, then each next repository in the recorded `order=` up to, not including, the first that"
+    " is the `Y` of a pair in the recorded `pins=` or the pending pins: its gate follows its pin step.",
+    "X is **covered** when it is in the last ship-gate launch's cover and nothing has run since but, for"
+    " that cover, step 1's approval, step 2's squash",
+    "One gate per cover.",
+    "0. Covered → step 1, the covering gate's document standing as X's.",
+    "+ `covers: <X>, <Y> …`, the cover",
+)
+
+
+def test_one_ship_gate_per_cover(builds):
+    """A non-stack ship gate is held once for a run of repositories no pin
+    separates; the forester's approval covers them all, and the last ship
+    point is the one whose cover empties `order=`.
+    """
+    seen = set()
+    for stem in REVIEW_CHAIN_STEMS:
+        build = builds[stem]
+        stack = _is_stack(build)
+        fg_ship = _forester_gate(build.variant, "ship")
+        for name, body in build.bodies("orchestrator"):
+            where = f"{stem}/{name}"
+            ship = " ".join(_section(body, "### Ship gate").split())
+            assert "One gate per ship point" not in ship, where
+            for phrase in SHIP_COVER_PHRASES:
+                assert (phrase in ship) == (fg_ship and not stack), f"{where}: {phrase}"
+            if _decide(build.variant) and fg_ship and not stack:
+                seen.add("orchestrator")
+                assert "the forester's `approve`, or for a covered X the covering gate's" in ship, where
+        if "forester" not in build.by_id:
+            continue
+        for name, body in build.bodies("forester"):
+            where = f"{stem}/{name}"
+            mode = " ".join(_raw_section(body, "## Mode: ship").split())
+            report = " ".join(_raw_section(body, "## The report").split())
+            assert ("the cover (`covers: <X>, <Y> …`)" in mode) == (not stack), where
+            assert ("**The cover.**" in mode) == (not stack), where
+            assert ("a need in any covered repository is this gate's to route" in mode) == (not stack), where
+            assert ("every repository in the cover, by path" in report) == (not stack), where
+            if not stack:
+                seen.add("forester")
+    assert seen == {"orchestrator", "forester"}, seen
+
+
+def test_user_proxy_reply_is_the_gate_outcome(builds):
+    """At a gate stop the user proxy's reply settles the gate: nobody rules it
+    again on the answer.
+    """
+    seen = False
+    for build in builds.values():
+        if "user-proxy" not in build.by_id:
+            continue
+        for name, body in build.bodies("user-proxy"):
+            flat = " ".join(body.split())
+            assert (
+                "At a gate stop — a forester's escalation — your reply is the gate's outcome, and nobody rules"
+                " the gate again on your answer: a reply word from the table does what the table says, and"
+                " `answered` sends the answer down the route the table gives it."
+            ) in flat, f"{build.stem}/{name}"
+            seen = True
+    assert seen
+
+
+# TODO(cycle-orchestrator-at-body-size-budget): goes with the user proxy's copy
+# of the reply words; see TODO.md.
+def test_parent_user_proxy_knows_a_stopped_cycles_gate_words(builds):
+    """A parent's user proxy at a cycle's forester gate stop is told the
+    cycle's reply words, which its instructions name, since its own `build`
+    row lists none of them; the words are the ones the cycle's table lists.
+    """
+    seen = False
+    for build in builds.values():
+        if "user-proxy" not in build.by_id:
+            continue
+        project = "project-orchestrator" in build.by_id
+        for name, body in build.bodies("user-proxy"):
+            flat = " ".join(body.split())
+            where = f"{build.stem}/{name}"
+            assert ("A cycle that stopped at `build` on a forester ruling" in flat) == project, where
+            if not project:
+                continue
+            seen = True
+            assert ("`approve` at a ship gate, which ships;" in flat) == _forester_gate(build.variant, "ship"), where
+            scan = _forester_gate(build.variant, "scan") and "workflow-scanner" in build.by_id
+            assert ("`noted` at a scan gate, which continues;" in flat) == scan, where
+            for phrase in (
+                "`adopt` or `restore` at a repo gate, whichever the ruling offers, which is performed.",
+                "Where one is your answer, `result` stays `answered` and one instructions item reads this"
+                " answer as that word.",
+                "at a ship gate, a change request; at a repo gate, the stop again.",
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            orchestrator = " ".join(next(iter(build.bodies("orchestrator")))[1].split())
+            assert STOP_PROXY_TABLE["ship"] in orchestrator, where
+            assert STOP_PROXY_TABLE["scan"] in orchestrator, where
+            assert STOP_PROXY_REPO_ROW in orchestrator, where
+            assert "At a gate stop the instructions may name a reply word" in orchestrator, where
+    assert seen
+
+
 def test_forester_modes_name_the_scope(builds):
     """Every forester mode's inputs name the scope, except in the stack chains,
     which have none; repo mode also names the repository concerned.
@@ -5925,7 +6499,7 @@ def test_standard_payload_carries_the_scope(builds):
             assert "− the scope" not in gate, where
             assert ("− round base and HEAD" in gate) == (stack and not _decide(build.variant)), where
             assert ("it reads documents, not code" in gate) == (not _decide(build.variant)), where
-            if "forester-commentator" in build.by_id:
+            if "commentator" in build.by_id:
                 commentary = _section(body, "### Commentary")
                 assert "− log path" in commentary, where
                 assert ("− round base and HEAD" in commentary) == stack, where
@@ -6136,7 +6710,7 @@ def test_every_orchestrator_writes_the_audit_link(builds):
             setup = _section(body, "### Setup")
             assert "Then run **Audit link**." in setup, where
             flat = " ".join(body.split())
-            assert "**Five write exceptions, all pure transcription:**" in flat, where
+            assert "**Six write exceptions, all pure transcription:**" in flat, where
             assert "appended unchanged to `audit-link.txt`" in flat, where
             assert "append-only logs (`audit-link.txt` among them)" in flat, where
             assert "`audit-link.txt` (append-only, one line per orchestrator turn" in flat, where
@@ -6329,7 +6903,7 @@ def test_orchestrator_reads_instructions_written_for_it(builds):
             assert designer_row in flat, where
             if "forester" in build.by_id:
                 assert ("`adopt` · `restore` in repo, + commit | — | `orch=` |" in flat) == decide, where
-            assert ("| user-proxy | `answered`, + commit | — | `orch=` |" in flat) == proxy, where
+            assert (USER_PROXY_REPLY_ROW in flat) == proxy, where
             head_check = " ".join(_section(body, "### HEAD check").split())
             assert "From a role whose table row has no `+ commit` → **Repo anomaly** first." in head_check, where
             assert "with one exception, instructions written for you (**Instructions for you**)" in flat, where
@@ -6401,7 +6975,7 @@ def test_orchestrator_routes_a_stop_no_section_names(builds):
                 " `status=ESCALATE`, `out` that file.",
             ):
                 assert phrase in triage, f"{where}: {phrase}"
-            assert "Five write exceptions" in flat, where
+            assert "Six write exceptions" in flat, where
             assert (
                 "git or command output you ran, copied unchanged into `commit-failure-<K>.md` (**Commit"
                 " failure**) or `stop-facts-<K>.md` (**Triage**)"
@@ -6619,14 +7193,11 @@ def test_orchestrators_ask_a_subagent_again(builds):
                         "Never re-launch a subagent over its reply: **Ask again** resumes it, once; never ask"
                         ' one "what did you find?".'
                     ) in flat, where
-                    assert "**Five write exceptions, all pure transcription:**" in flat, where
+                    assert "**Six write exceptions, all pure transcription:**" in flat, where
                     assert "except from a reviewer, where it is `findings`. A cut-off launch" in flat, where
                     if proxy:
                         stop = _section(body, "### Stop proxy")
-                        assert (
-                            "3. `ESCALATE`, a missing or unparsable line or any result other than `answered`"
-                            " after **Ask again**, or a launch not recovered"
-                        ) in stop, where
+                        assert STOP_PROXY_FAILURE_ROUTE in stop, where
                 if role.id == "burndown-orchestrator":
                     assert "**Three write exceptions, all pure transcription:**" in flat, where
                     assert "Two write exceptions" not in flat, where

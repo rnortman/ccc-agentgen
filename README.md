@@ -271,6 +271,20 @@ rendering is not produced at the design gate — the forester holds it — but
 the user can ask for one at any stop, and gets `design-eli5-<K>.md` covering
 the design and every delta.
 
+Every chain but `review-chain-lite` reviews the design and each delta with
+two reviewers and one responder. `big-picture-reviewer` (Opus) reads it at
+the level of the whole design, against the user's words, through the user's
+four lenses — "What would the user say?", "Putting rules in the user's
+mouth.", "Laziness and rubber-stamping.", "Satisfying a pedant." — and
+`design-reviewer` does the tracing and fact-checking; the designer answers
+both. Wave 2 of the deep review has two reviewers too, `tracer-reviewer`
+and `test-reviewer`, over the same HEAD. On Claude each pair is launched
+together; on Codex one after the other. The `judge` is the last reviewer of
+a responder's work: in a code phase the commits after the last reviewer
+wave, in a design phase the text the designer added after the reviewers
+read the document, which the orchestrator copies to
+`reviewed-design-r<R>.md` before the response so the judge can diff it.
+
 `review-chain-stack` and `review-chain-stack-auto` ship a stack of PR-sized
 commits instead of one squashed commit. They are `review-chain` and
 `review-chain-auto` with a `pr-assembler` in place of the `changelog-author`,
@@ -478,9 +492,11 @@ both working from documents, never code:
   `userproxy-notes-*` files, each opening with a disclaimer that an agent, not
   the user, wrote it. `forester_gate_rounds` caps the forester↔designer loop.
   In `decide` mode a design-gate approval accepts every open question at the
-  default the design states; any other answer goes down as userproxy notes
-  and the design returns revised; a question without a default cannot be
-  approved past. In `decide`
+  default the design states; any other answer goes down as userproxy notes,
+  the designer answers them, and a `judge` checks the response: the judge's
+  approval closes the gate, and the design returns to the forester only
+  when the judge escalates. A question without a default cannot be
+  approved past: the judge escalates a response that leaves one open. In `decide`
   mode with the `ship` gate, a forester-approved squash pushes the current
   branch to `origin` without asking; on `main` it does not, and the cycle
   ends `shipped` with the HEAD unpushed; a push on `main` is a later
@@ -494,13 +510,22 @@ both working from documents, never code:
   closing section of the last ship ruling or brief, written by the last ship
   point's launch: the forester is not launched again after the squash. A
   stopped cycle writes no report; its escalation stands alone. The scan gate
-  is held after intermediate rounds only; on the final round the ship gate
-  reads the scan report. A variant without the `ship` gate writes no
-  report.
-- `forester-commentator` — after every review wave with findings, before the
-  responder, writes `commentary-<step>.md`: questions (reachability, cost to
-  maintain, fit to the request), not dispositions. Its one tool set is
-  `write`, so it holds `Read` and `Write` only and cannot reach the code.
+  is held after intermediate rounds only, and only on a report that lists
+  something: a scanner reply of `nothing-to-report` holds no gate. On the
+  final round the ship gate reads the scan report. One ship gate covers the
+  repository being shipped and every next one in the ship order that waits
+  on no pin; a repository that needs a pin step gets its own gate after
+  that step. A variant without the `ship` gate writes no report.
+- `commentator` (Opus) — after every findings document an agent wrote and
+  before whoever acts on it: a review wave's notes, except the
+  `big-picture-reviewer`'s; the workflow scan's report; the forester's
+  userproxy notes; a stop answer handed down; a judge's round-1 `rework`
+  verdict. It writes `commentary-<step>.md` for a review wave and
+  `commentary-<basename of the document>` for any other, opening with a
+  provenance line: questions asked through the user's four lenses, not
+  dispositions. No question points at a tracker entry as the way out, and
+  only the user's own words close a question. Its one tool set is `write`,
+  so it holds `Read` and `Write` only and cannot reach the code.
 
 - `user-proxy` — in every `-auto` variant, stands at a stop an agent
   raised while you are away. It writes one **stop answer**,
@@ -513,8 +538,11 @@ both working from documents, never code:
   repository brought into scope, a shipped reference, access), a step
   that cannot be undone, or when no way forward is productive. In the
   review chain every `ESCALATE` stop after setup goes to it first: a
-  forester `ESCALATE` in any mode (a **gate stop**), on whose `answered`
-  the forester gate runs again with the answer, and any other (a **direct
+  forester `ESCALATE` in any mode (a **gate stop**), where its reply is the
+  gate's outcome — a reply word clears the gate as the forester's would
+  (`noted`, `approve`, `adopt`, `restore`), and `answered` goes down the
+  route the forester's `notes` take, with no second forester gate — and
+  any other (a **direct
   stop**: a launch or commit failure, a rejected push, a frozen-set
   violation, a stop no section of the orchestrator names), on whose
   `answered` the step that stopped runs again. A stop it has answered

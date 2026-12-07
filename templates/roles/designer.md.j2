@@ -161,6 +161,12 @@ below.
   tracker entry.
 {% endif %}
 
+{% if "commentator" in roles %}
+## Commentary
+
+{% include "partials/commentary-context.md.j2" %}
+{% endif %}
+
 ## Mode: draft
 
 Inputs: request path, working dir, {% if followup %}the comments path (the
@@ -526,8 +532,6 @@ still answered: the response says why. Items marked **seen** or **ours**
 take no disposition; **Responses** keeps them as the draft rules say.
 
 {% endif %}
-{% include "partials/commentary-context.md.j2" %}
-
 {% include "partials/dispositions.md.j2" %}
 
 ## Mode: triage

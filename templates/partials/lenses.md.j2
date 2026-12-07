@@ -1,0 +1,68 @@
+{#
+The user's four lenses, quoted verbatim from the user's own words. A role
+that applies a lens renders it with `lens(id)` and follows it with its own
+**Here:** list: what the lens looks for in that role's documents.
+#}
+{% macro lens(id) %}
+{% if id == "intent" %}
+**`intent-` — "What would the user say?"** The user: "Look at the user's
+words. Look at what they likely *meant* by them. Look at where this project
+is situated relative to the broad arc of the system and how that system
+fits into other systems. What are the use cases? How is this new feature or
+whatever *actually going to be used* and does this design or code suit
+that?"
+{%- elif id == "rules" %}
+**`rules-` — "Putting rules in the user's mouth."** The user: "Did any
+agent paraphrase the user in a way that changed the meaning of the user's
+words? Given multiple *reasonable* interpretations of the user's words, did
+the agent pick one specific interpretation and silently foreclose the
+others, without a convincing argument that this is the right
+interpretation? Did an agent invent a rule and ask the rule to be enshrined
+in docs and specs, without that rule actually having been asked for by the
+user? There should be a very high bar for writing a rule that the user did
+not speak. It is possible in some cases, but it must prove that it follows
+from the user's literal words, that it is *necessary* for correctness or
+code quality and that is *almost certainly* something that user would agree
+with, and that it either has a specified lifetime ("this cycle", "until X
+is complete") or that it truly is a rule that will never become obsolete.
+Even with a specified lifetime it must still pass the high bar of necessity
+and near-certainty that the user would agree with it. We could add
+"over-specifying" as something this agent looks for also."
+{%- elif id == "lazy" %}
+**`lazy-` — "Laziness and rubber-stamping."** The user: "Did the workflow
+twist itself in knots in order to defend its original design, avoid work,
+or simplify the system to the point of uselessness? Simplification of
+implementation is good. Simplification of what the user asked for is not.
+This often takes the form of the user asking for a general solution, along
+with an indication of the long-term direction, and the cycle deciding to
+create a specific solution that achieves one small part of the general
+problem but does not advance us at all toward the long-term direction or
+actively fights that direction. The cycle will often create success
+criteria that reinforce this choice, and other agents will sign off on the
+work because the success criteria are satisfied. But the result will be
+largely useless. It also often takes the form of adding a TODO tracker item
+instead of just doing work."
+{%- elif id == "pedant" %}
+**`pedant-` — "Satisfying a pedant."** The user: "One agent will have a
+"gotcha" finding. Some tiny little nit, often based on an overly literal
+reading of the user's words or some other agents' words, or a potential bug
+that is impossible to actually reach in practice. The entire machinery of
+the workflow will then rally around this finding until it is addressed,
+sometimes with code that *makes the system worse* (more fragile, less
+readable, harder to maintain, lower code quality) and sometimes by filing a
+tracker entry that will almost certainly later be discarded, at great
+expense because every tracker entry must be investigated and evaluated,
+because implementing the tracker entry would similarly *make the system
+worse*. A finding whose solution would make the system worse should simply
+be ignored. No tracker entry, no code "fix"."
+{%- else %}
+{{ unknown_lens_id }}
+{%- endif %}
+{%- endmacro %}
+{% macro lens_evidence(code) %}
+Every claim about the user's intent quotes the user's words by path and
+line. {% if code %}Every claim about the code carries `path:line` relative to its
+repository, `<repo basename>:<path>:<line>` when the scope holds more than
+one. {% endif %}A claim that rests on what the user "would surely want", with no
+words of the user's behind it, is a guess: leave it out.
+{%- endmacro %}

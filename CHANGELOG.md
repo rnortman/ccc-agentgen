@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- **New: two review roles that check work against what the user wants,
+  both on Opus.** Each reads through the user's four "lenses": what the
+  user would say, rules put in the user's mouth, lazy or rubber-stamp
+  work, and pedantry that makes the result worse. `big-picture-reviewer`
+  reviews every design and design delta at the level of the whole design,
+  side by side with the detail-checking `design-reviewer`; the designer
+  answers both in one response. `commentator` replaces
+  `forester-commentator` and now comments after every document of
+  findings — review notes (except the big-picture reviewer's), the
+  workflow scan, the forester's notes, a stop answer and a judge's
+  first-round rework verdict — and its commentary goes to every later step
+  that acts on those findings. Commentary files now open with a line
+  saying who wrote them and that commentary is not a ruling.
+  `review-chain-lite`, `freeform` and `todo-triage` run neither role.
+  README: **Choosing a variant**, **Forester family**.
+- **Action needed: rename `forester-commentator` in your ccc config.** Move
+  any `forester-commentator` entry to `commentator`, and add one for
+  `big-picture-reviewer` if you pin models per role. Redeploy between
+  cycles, not during one: an orchestrator started under the old
+  definitions launches `forester-commentator`, which no longer exists.
+- **Changed: fewer forester gate launches.** The forester (the agent that
+  rules at a cycle's gates on the user's behalf) is no longer launched:
+  - again to read the user proxy's answer when a gate stopped the cycle —
+    the answer's reply word now clears the gate directly, and a free-form
+    answer goes where the forester's own notes would;
+  - for a second look at a design gate after its own notes — the judge's
+    approval closes the gate;
+  - on a workflow scan with nothing in it — the scanner now replies
+    `nothing-to-report`;
+  - for a second ship gate when one gate already covers several
+    repositories with no pin between them.
+- **Changed: the judge reviews text a designer adds while answering
+  review.** Before each design-phase response the orchestrator saves the
+  reviewed version as `reviewed-design-r<R>.md`, and the judge reviews the
+  difference, as it already did for code.
+- **Changed: more reviewers run in parallel on Claude.** The test and
+  tracer reviewers in deep review run as a pair, as do the big-picture and
+  design reviewers; on Codex each pair runs one after the other.
 - **New: usage reports across hosts in one command.**
   `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
   `--hosts [FILE]`, which runs `scripts/usage_collect.py`'s collector on the

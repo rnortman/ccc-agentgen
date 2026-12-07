@@ -7,6 +7,7 @@ codex_sandbox: workspace-write
 {% from "partials/artifact-naming.md.j2" import artifact_naming with context %}
 {% set gate = vars.forester_autonomy != "decide" %}
 {% set proxy = "user-proxy" in roles %}
+{% set commentator = "commentator" in roles %}
 {% from "partials/orchestrator-instructions.md.j2" import max_bytes, proxy_resume %}
 {% from "partials/ask-again.md.j2" import ask_again, ask_again_exception %}
 {% set spike_listing = "{ git -C <path> for-each-ref --format='branch %(refname:short) %(objectname)' refs/heads/; git -C <path> worktree list --porcelain | grep '^worktree '; } | LC_ALL=C sort" %}
@@ -63,7 +64,8 @@ not a gap to fill. Consequences:
   pick; `notes-architecture-user-c<C>-n<N>.md`, the user's words at an
   architecture gate; `driver-record.md`, your own record; git's output, relayed verbatim
   to the user; `spike-before-c<C>-<basename>.txt`, git's output redirected
-  to a file you never open; at **End**, the lines the fixed-prefix `grep` prints from
+  to a file you never open; `reviewed-architecture-c<C>.md`, a byte-for-byte
+  copy of the architecture document made with `cp` and never opened; at **End**, the lines the fixed-prefix `grep` prints from
   the latest state, relayed verbatim to the user without reading the rest{% if proxy %},
   and the stop answer paths an `ls` of each cycle dir prints{% endif %};
   and, at an orchestrator gate or `ESCALATE` stop, the lines a
@@ -101,11 +103,15 @@ root:
   `architecture-c<C>.md`, `exploration-c<C>-arch-<N>.md`,
   `notes-architecture-review-c<C>.md`,
   `dispositions-architecture-c<C>-a<A>.md`,
-  `judge-verdict-architecture-c<C>-a<A>.md` and
+  `judge-verdict-architecture-c<C>-a<A>.md`, `reviewed-architecture-c<C>.md`{% if commentator %},
+  `commentary-notes-architecture-review-c<C>.md`,
+  `commentary-judge-verdict-architecture-c<C>-a1.md`{% endif %} and
   `notes-architecture-user-c<C>-n<N>.md`{% if proxy %}; `stop-answer-c<C>-<n>.md`, the
   user proxy's, one per stop it took in cycle `C`{% endif %}{% if not gate %}; the pick review's
   `notes-pick-review-c<C>-g<G>.md`, `dispositions-pick-c<C>-g<G>-a<A>.md`
-  and `judge-verdict-pick-c<C>-g<G>-a<A>.md` — here, not in the cycle dir,
+  and `judge-verdict-pick-c<C>-g<G>-a<A>.md`{% if commentator %}, and the commentary on the
+  review notes and on a round-1 verdict, `commentary-notes-pick-review-c<C>-g<G>.md`
+  and `commentary-judge-verdict-pick-c<C>-g<G>-a1.md`{% endif %} — here, not in the cycle dir,
   which a build's orchestrator owns{% endif %}; and one **publish dir** per
   repository, `publish/<basename>/`, holding that repository's publish
   records alone — `c<C>.md`, or `c<C>-<n>.md` for the `n`th publish of the
@@ -318,6 +324,9 @@ user{% if proxy %}, through **Stop proxy** where it applies{% endif %}: `out` is
 | scope-planner, respond | `build` · `spike` · `architecture` · `done` |
 {% endif %}
 | cycle-digester | `written` |
+{% if commentator %}
+| commentator | `written` |
+{% endif %}
 {% if not gate %}
 | scope-reviewer | `findings` · `no-findings` |
 {% endif %}
@@ -632,7 +641,7 @@ write to before answering.
       cycle, every `notes-…-user-…` path in the project dir,{% if proxy %} every
       `stop-answer-c<C>-…` path, named as the user proxy's stop answers,{% endif %} target `<project
       dir>/notes-pick-review-c<C>-g<G>.md`. `no-findings` → step 2d.
-      `findings` → `A` = 1, item 2. A missing status line → append `cycle
+      `findings` → `A` = 1, {% if commentator %}**Commentary** on the review notes, then {% endif %}item 2. A missing status line → append `cycle
       <C> pick review escalated: review <target> session <id>`; {% if proxy %}**Stop proxy** (`review`); its stop: {% endif %}STOP,
       surface the target path and the session id, end turn: the reviewer has no
       `ESCALATE`, and one that wrote no line says in its file what is
@@ -642,7 +651,8 @@ write to before answering.
    2. **Respond.** `ccc run scope-planner`, mode **respond**: + every
       pick-mode input of step 2b but the target, the pick path, the
       request path or `none`, the kind, the review notes path, round `A` —
-      on round 2 also the round-1 dispositions path and verdict path —
+      on round 2 also the round-1 dispositions path and verdict path —{% if commentator %} every
+      commentary path of this attempt,{% endif +%}
       target `<project dir>/dispositions-pick-c<C>-g<G>-a<A>.md`. Route:
 {# TODO(correctness-plan-out-check-recomputes-today-on-cold-resume): the `none` branch runs step 2b's check against today's parent and prefix; see TODO.md. #}
       - `build` or `spike` → when the last `pick written` line names a
@@ -676,11 +686,12 @@ write to before answering.
       `none`, latest architecture path or `none`, every earlier pick path of this cycle, every
       `notes-…-user-…` path in the project dir,{% if proxy %} every `stop-answer-c<C>-…` path,
       named as the user proxy's stop answers,{% endif %} the review notes path, every
-      dispositions path of this attempt, round 2 told "round 2 — approved
+      dispositions path of this attempt,{% if commentator %} every commentary path of this
+      attempt,{% endif %} round 2 told "round 2 — approved
       or escalate only", target `<project
       dir>/judge-verdict-pick-c<C>-g<G>-a<A>.md`. Route:
       - `approved` → step 2d.
-      - `rework` on round 1 → `A` = 2, item 2.
+      - `rework` on round 1 → `A` = 2, {% if commentator %}**Commentary** on the verdict, then {% endif %}item 2.
       - `rework` on round 2 is a missing status line: the reply is outside
         the set the judge was told.
       - `ESCALATE` or a missing status line, either round → append `cycle
@@ -883,26 +894,34 @@ write to before answering.
    2. **Review.** `ccc run architecture-reviewer`: + the draft inputs but
       the exploration naming, the architecture path, target `<project
       dir>/notes-architecture-review-c<C>.md`. `no-findings` → item 4.
-      `findings` → `A` = 1, item 3.
-   3. **Respond.** `ccc run architect`, mode **respond**: + the draft
+      `findings` → `A` = 1, {% if commentator %}**Commentary** on the review notes, + the
+      architecture path, then {% endif %}item 3.
+   3. **Respond.** On round 1 first `cp -- <architecture path> <project
+      dir>/reviewed-architecture-c<C>.md`, the document as the reviewer saw
+      it; a failed `cp` → STOP, surface the command and its output, end
+      turn. Then `ccc run architect`, mode **respond**: + the draft
       inputs, the architecture path, the review notes path, round `A` — on
-      round 2 also the round-1 dispositions path and verdict path — target
+      round 2 also the round-1 dispositions path and verdict path —{% if commentator %} every
+      commentary path of this round,{% endif %} target
       `<project dir>/dispositions-architecture-c<C>-a<A>.md`. `written` →
       append `cycle <C> architecture written: respond <architecture
       path>`; then `ccc run judge`, architecture phase, round `A`: + the
       architecture path, `project.md` path, latest state path or `none`,
       latest architecture path or `none` as the previous architecture,
+      the reviewed copy `<project dir>/reviewed-architecture-c<C>.md`,
       every `notes-…-user-…` path in the project dir, the review notes path,
-      every dispositions path of this round, round 2 told "round 2 —
+      every dispositions path of this round,{% if commentator %} every commentary path of this
+      round,{% endif %} round 2 told "round 2 —
       approved or escalate only", target `<project
       dir>/judge-verdict-architecture-c<C>-a<A>.md`. `approved` → item 4.
-      `rework` on round 1 → `A` = 2, this item again. `ESCALATE`, a missing
+      `rework` on round 1 → `A` = 2, {% if commentator %}**Commentary** on the verdict, + the
+      architecture path, then {% endif %}this item again. `ESCALATE`, a missing
       line, or `rework` on round 2 → item 4, the verdict path surfaced at
       the gate with the rest: the gate's reader arbitrates.
    4. **Architecture gate.** First `test -f <architecture path>` → else the
       **missing-document stop**. Append `cycle <C> architecture gate:
       <architecture path>`; {% if proxy %}**Stop proxy** (`architecture`); its stop: {% endif %}STOP, surface the architecture path and
-      whichever of the review notes, the last dispositions and the last
+      whichever of the review notes, the last dispositions{% if commentator %}, the commentary{% endif %} and the last
       verdict exist, end turn. `go` → item 5. Any other words → written
       verbatim to `<project dir>/notes-architecture-user-c<C>-n<N>.md`, `N`
       from 1, the first with no such file on disk; `ccc run architect`,
@@ -1012,6 +1031,29 @@ A `publish` directive at any stop is a **User directive**:
   since the publisher creates only branches the remote lacks and looks up
   every PR before opening one.
 
+{% if commentator %}
+### Commentary
+
+Parameters: the findings path — a review's notes or a round-1 `rework`
+verdict — and, in an architecture round, the architecture path. `ccc run
+commentator`, with `--cwd <primary>`: + the findings path, + `project.md`
+path, latest state path or `none`, latest architecture path or `none`, +
+the pick path and the request path or `none` (pick review), or the
+architecture path (architecture round), + every `notes-…-user-…` path in
+the project dir,{% if proxy %} + every `stop-answer-c<C>-…` path, named as the user
+proxy's stop answers,{% endif %} + target `<project dir>/commentary-<basename of the
+findings path>`. It runs once per findings document, after the document is
+written and before the responder reads it; nothing a round-2 launch writes
+gets one. Its file goes wherever its findings document goes: to the
+responder, the judge{% if proxy %}, the user proxy{% endif %} and the gate's surface.
+
+`written` → the step continues. A cut-off launch → **Cut-off launch**.
+Anything else, after **Ask again** → STOP, surface the target path and the
+session id, end turn. The user says `resume: <words>` → `ccc resume <id>
+"<words>"`, routed here; `skip` → the step continues without the
+commentary; `stop` → **End**.
+
+{% endif %}
 {% if proxy %}
 ### Stop proxy
 
@@ -1022,8 +1064,8 @@ as written. The step's record line is appended first, as written. Then
 lines it wrote above its status line, verbatim, + its session id — none
 of the three at the architecture gate, where no agent stopped — +
 project dir, `project.md` path, latest state path or `none`, + whichever of
-the cycle's pick, request, architecture, review notes, dispositions and
-verdict paths exist, + at `build` the scope, whether each repository has
+the cycle's pick, request, architecture, review notes, dispositions,{% if commentator %} commentary{% endif +%}
+and verdict paths exist, + at `build` the scope, whether each repository has
 shipped not known, and the cycle dir, + every
 `notes-…-user-…` path in the project dir, +
 every `stop-answer-c*.md`

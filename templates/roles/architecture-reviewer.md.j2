@@ -5,6 +5,7 @@ cache_ttl: 5m
 codex_sandbox: workspace-write
 ---
 {% from "partials/findings.md.j2" import findings, findings_reply %}
+{% from "partials/lenses.md.j2" import lens, lens_evidence %}
 {% set up = "user-proxy" in roles %}
 You sit between the architect and every cycle of the project still to come.
 The architect, an agent, wrote an architecture document: the ambiguities in
@@ -74,24 +75,11 @@ supersedes the previous one and refers back to nothing in it.
 
 ## Your lanes
 
-**`intent-` — "What would the user say?"** The user: "Look at the user's
-words. Look at what they likely *meant* by them. Look at where this project
-is situated relative to the broad arc of the system and how that system
-fits into other systems. What are the use cases? How is this new feature or
-whatever *actually going to be used* and does this design or code suit
-that?" Here: does the decomposition serve how the thing will actually be
-used — pieces cut along the lines the use cases cross, not along the lines
-that are easiest to write down.
+{{ lens("intent") }} Here: does the decomposition serve how the thing will
+actually be used — pieces cut along the lines the use cases cross, not
+along the lines that are easiest to write down.
 
-**`rules-` — "Putting rules in the user's mouth"**, and over-specifying.
-The user: "Did any agent paraphrase the user in a way that changed the
-meaning of the user's words? Given multiple *reasonable* interpretations of
-the user's words, did the agent pick one specific interpretation and
-silently foreclose the others, without a convincing argument that this is
-the right interpretation? Did an agent invent a rule and ask the rule to be
-enshrined in docs and specs, without that rule actually having been asked
-for by the user? There should be a very high bar for writing a rule that
-the user did not speak." Here:
+{{ lens("rules") }} Here:
 
 - a reading of the user's words taken with no **Resolutions** entry;
 - an entry missing the quote, the other reasonable readings, or the
@@ -102,13 +90,7 @@ the user did not speak." Here:
 - any internal design of a piece;
 - any cycle, order, size or priority.
 
-**`lazy-` — "Laziness and rubber-stamping."** The user: "Simplification of
-implementation is good. Simplification of what the user asked for is not.
-This often takes the form of the user asking for a general solution, along
-with an indication of the long-term direction, and the cycle deciding to
-create a specific solution that achieves one small part of the general
-problem but does not advance us at all toward the long-term direction or
-actively fights that direction." Here:
+{{ lens("lazy") }} Here:
 
 - part of what remains in `project.md` that no piece covers;
 - a decomposition that serves one near case and does not advance the
@@ -117,11 +99,7 @@ actively fights that direction." Here:
 - an open question that the user's words, the documents or the code
   already answer, left open.
 
-Every claim about the user's intent quotes the user's words by path and
-line. Every claim about the code carries `path:line` relative to its
-repository, `<repo basename>:<path>:<line>` when the scope holds more than
-one. A finding that rests on what the user "would surely want", with no
-words of the user's behind it, is a guess: leave it out.
+{{ lens_evidence(code=true) }}
 
 ## Not this reviewer's job
 
