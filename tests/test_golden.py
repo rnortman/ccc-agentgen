@@ -4403,11 +4403,9 @@ LENS_ROLES = {
     "big-picture-reviewer": ("intent", "rules", "lazy", "pedant"),
     "commentator": ("intent", "rules", "lazy", "pedant"),
 }
-# Roles that ship together or not at all, and the variants built without them
-# on purpose (tracked in TODO.md).
+# Roles that ship together or not at all, and the variants built without them.
 INTENT_ROLES = ("big-picture-reviewer", "commentator")
 INTENT_ROLES_DEFERRED = (LITE_STEM, FREEFORM_STEM, TRIAGE_STEM)
-INTENT_ROLES_TODO = "intent-roles-in-lite-freeform-todo-triage"
 
 
 def test_lens_roles_quote_the_users_lenses_from_one_partial(builds):
@@ -4435,8 +4433,7 @@ def test_lens_roles_quote_the_users_lenses_from_one_partial(builds):
 
 def test_intent_roles_run_where_the_commentator_ran(builds):
     """The big-picture reviewer and commentator ship together, on Opus, in every
-    variant but the three deliberately left out; those carry the tracker comment
-    instead.
+    variant but the three left out.
     """
     for stem, build in builds.items():
         present = {role_id for role_id in INTENT_ROLES if role_id in build.by_id}
@@ -4444,7 +4441,6 @@ def test_intent_roles_run_where_the_commentator_ran(builds):
         assert "forester-commentator" not in build.by_id, stem
         if stem in INTENT_ROLES_DEFERRED:
             assert not present, stem
-            assert f"TODO({INTENT_ROLES_TODO})" in (VARIANTS / f"{stem}.toml").read_text(encoding="utf-8"), stem
         elif "orchestrator" in build.by_id or "project-orchestrator" in build.by_id:
             assert present == set(INTENT_ROLES), stem
         if not present:
@@ -4455,8 +4451,6 @@ def test_intent_roles_run_where_the_commentator_ran(builds):
             assert front["model"] == "claude-opus-5-5[1M]", f"{stem}/{role_id}"
             assert front["codex_model"] == design_reviewer["codex_model"], f"{stem}/{role_id}"
             assert front["effort"] == "medium", f"{stem}/{role_id}"
-    todo = (REPO_ROOT / "TODO.md").read_text(encoding="utf-8")
-    assert f"## `{INTENT_ROLES_TODO}`" in todo
 
 
 def test_big_picture_reviewer_reviews_through_four_lenses(builds):

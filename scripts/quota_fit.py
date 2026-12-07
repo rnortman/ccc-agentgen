@@ -5,6 +5,7 @@ Usage:
   scripts/quota_fit.py [--observations FILE] [--profiles FILE] [--model-out FILE]
                        [--report-out FILE] [--window KEY ...] [--bin-minutes N]
                        [--min-share F] [--bootstrap N] [--seed N]
+                       [--reference MODEL]
 
 `--observations` is `quota_dataset.py`'s output (by default
 `$XDG_STATE_HOME/ccc-agentgen/quota-observations.jsonl`, else under
@@ -38,6 +39,12 @@ bins for 5th and 95th percentile intervals; 0 skips it. A resample whose
 fit does not converge is left out of the intervals and counted in the
 report; a model or reference fit that does not converge makes the window
 one that cannot be fitted.
+
+Each window's report opens with the fitted coefficients as multipliers of
+a reference model's in the same category: `--reference`, by default the
+fitted model with "opus" in its name that has the most list-price cost. The
+reference's row shows its own resamples over its fit; every other row's
+interval is of each resample's ratio to the reference in that resample.
 
 The cost model goes to `--model-out` (default `cost-model.json` in the
 state directory, `-` for none). The report goes to `--report-out` (`-` for
@@ -458,6 +465,7 @@ class Bootstrap:
     intervals: list[tuple[float, float]] | None  # None when no resample converged
     draws: int
     not_converged: int
+    samples: list[list[float]] = field(default_factory=list)  # each converged resample's coefficients
 
 
 def bootstrap(rows: list[list[float]], y: list[float], n: int, seed: int) -> Bootstrap:
@@ -472,7 +480,7 @@ def bootstrap(rows: list[list[float]], y: list[float], n: int, seed: int) -> Boo
         except NotConverged:
             failed += 1
     intervals = [interval([d[j] for d in draws]) for j in range(len(rows[0]))] if draws else None
-    return Bootstrap(intervals, n, failed)
+    return Bootstrap(intervals, n, failed, draws)
 
 
 @dataclass
@@ -570,10 +578,76 @@ def _fit_lines(f: Fit, wf: WindowFit) -> list[str]:
     return lines
 
 
-def report_window(wf: WindowFit, profiles: Profiles) -> list[str]:
+def default_reference(wf: WindowFit) -> str | None:
+    """The fitted opus model with the most list-price cost in the training bins, or None."""
+    cost: dict[str, float] = {}
+    for b in wf.train_bins:
+        for m, d in dollars(b, wf.columns.fitted).items():
+            if "opus" in m:
+                cost[m] = cost.get(m, 0.0) + d
+    return max(sorted(cost), key=lambda m: cost[m]) if cost else None
+
+
+def _mult(v: float) -> str:
+    return f"{v:.2f}"
+
+
+def multiplier_lines(wf: WindowFit, reference: str | None) -> list[str]:
+    """Each fitted model's coefficient per category as a multiple of the reference model's."""
+    if reference is None:
+        return ["multipliers: no reference model (no fitted opus model; name one with --reference)"]
+    fitted = wf.columns.fitted
+    if not any(m == reference for m, _ in fitted):
+        return [f"multipliers: reference {reference} has no fitted column in this window"]
+    idx = {col: i for i, col in enumerate(fitted)}
+    coef = wf.model.coefficients
+    samples = wf.boot.samples if wf.boot is not None else []
+    ref_k = {c: coef[idx[(reference, c)]] for c in CATEGORIES if (reference, c) in idx}
+    lines = [f"multipliers vs {reference} (= 1x), per token category"
+             + (" [5th, 95th percentile]" if samples else "") + ":"]
+    if samples:
+        lines.append(f"  the {reference} row's interval is its own coefficient's resamples over its fit; "
+                     f"other rows' are each resample's ratio to {reference} in that resample")
+    lines.append("  - : not fitted for that model or for the reference, or the reference coefficient is 0")
+    zero_draws = 0
+    table = [["1x =", *[_num(ref_k[c]) if c in ref_k else "-" for c in CATEGORIES]]]
+    models = sorted({m for m, _ in fitted}, key=lambda m: (m != reference, m))
+    for m in models:
+        row = [m]
+        for c in CATEGORIES:
+            r = ref_k.get(c)
+            if (m, c) not in idx or not r:
+                row.append("-")
+                continue
+            j, k = idx[(m, c)], idx[(reference, c)]
+            cell = _mult(coef[j] / r) + "x"
+            if samples:
+                if m == reference:
+                    ratios = [d[j] / r for d in samples]
+                else:
+                    ratios = [d[j] / d[k] for d in samples if d[k] > 0]
+                    zero_draws = max(zero_draws, len(samples) - len(ratios))
+                if ratios:
+                    lo, hi = interval(ratios)
+                    cell += f" [{_mult(lo)}, {_mult(hi)}]"
+            row.append(cell)
+        table.append(row)
+    head = ["model", *CATEGORIES]
+    widths = [max(len(r[i]) for r in [head, *table]) for i in range(len(head))]
+    for r in [head, *table]:
+        lines.append("  " + "  ".join(v.ljust(w) for v, w in zip(r, widths)).rstrip())
+    lines.append("  1x = is the reference's coefficient, percent of the quota per million tokens")
+    if zero_draws:
+        lines.append(f"  up to {zero_draws} resamples with a zero {reference} coefficient are left out "
+                     "of a ratio's interval")
+    return lines
+
+
+def report_window(wf: WindowFit, profiles: Profiles, reference: str | None = None) -> list[str]:
     lines = [f"== window {wf.window} ==",
-             f"observations: {format_ts(wf.start)} .. {format_ts(wf.end)}",
-             f"per profile: usable / left out ({', '.join(LEFT_OUT)}) / bins / rise in bins"]
+             f"observations: {format_ts(wf.start)} .. {format_ts(wf.end)}"]
+    lines += multiplier_lines(wf, reference or default_reference(wf))
+    lines.append(f"per profile: usable / left out ({', '.join(LEFT_OUT)}) / bins / rise in bins")
     for prof, c in sorted(wf.obs_counts.items()):
         role = ("train" if profiles.profiles[prof][1] else "held out") if prof in profiles.profiles \
             else "not in profiles file"
@@ -645,14 +719,14 @@ def _uncosted(bs: list[Bin], coef: dict[Column, float]) -> str:
 
 
 def report(created: str, options: list[str], model_path: Path | None, profiles: Profiles,
-           fits: list[WindowFit], unknown: list[str]) -> str:
+           fits: list[WindowFit], unknown: list[str], reference: str | None = None) -> str:
     lines = [f"created: {created}", *options,
              f"cost model: {model_path if model_path is not None else 'not written'}",
              f"training tier: {profiles.training_tier}",
              "profiles not in the profiles file: " + (", ".join(unknown) or "none")]
     for wf in fits:
         lines.append("")
-        lines += report_window(wf, profiles)
+        lines += report_window(wf, profiles, reference)
     return "\n".join(lines) + "\n"
 
 
@@ -667,6 +741,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-share", type=float, default=0.005)
     ap.add_argument("--bootstrap", type=int, default=200)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--reference", metavar="MODEL", help="the model the report's multipliers are relative to")
     args = ap.parse_args(argv)
     if not args.bin_minutes > 0:
         ap.error("--bin-minutes must be positive")
@@ -701,7 +776,7 @@ def main(argv: list[str] | None = None) -> int:
     options = [f"options: window {' '.join(windows)}; bin-minutes {args.bin_minutes}; "
                f"min-share {args.min_share}; bootstrap {args.bootstrap}; seed {args.seed}",
                f"observations: {obs_path}", f"profiles: {prof_path}"]
-    text = report(created, options, model_path, profiles, fits, unknown)
+    text = report(created, options, model_path, profiles, fits, unknown, args.reference)
     model = {"kind": "cost-model", "format": FORMAT, "created": created,
              "windows": {wf.window: cost_model_window(wf, profiles, args.bin_minutes) for wf in fits}}
     files = [(p, t) for p, t in [(report_path, text), (model_path, json.dumps(model, indent=1) + "\n")]

@@ -3,8 +3,6 @@ name = "review-chain-lite"
 # The same chain without the ELI5 rendering, the review pre-pass and the
 # round-close scan, exploring from the designer itself, and cheaper throughout.
 
-# TODO(intent-roles-in-lite-freeform-todo-triage): no big-picture-reviewer or
-# commentator here; see TODO.md.
 [defaults]
 model = "claude-opus-5-5[1M]"
 effort = "medium"

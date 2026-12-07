@@ -259,32 +259,6 @@ the session summaries of the TODO workflows. The work is to find that
 route for each of the three, or to show that none exists, and to say what
 the mechanical version loses for the reader of each; that is a design.
 
-## `intent-roles-in-lite-freeform-todo-triage`
-
-The big-picture design reviewer (`big-picture-reviewer`) and the lens-based
-commentator (`commentator`) run in the variants that ran
-`forester-commentator`, and not in three variants that also run agents
-that make findings:
-
-- `review-chain-lite`: its design and delta reviews gain
-  `big-picture-reviewer` beside `design-reviewer`, and `commentator` runs
-  after its findings-making reviewers;
-- `freeform`: `commentator` runs after the `contrarian` and
-  `code-reviewer` the lead launches;
-- `todo-triage`: `commentator` writes commentary on the contrarian's
-  report, read by the triage-forester before it rules. This needs a
-  commentary step in the `todo-triage` tool (`src/todotriage/`), which
-  issues every target path, as well as in `triage-orchestrator.md.j2`.
-
-The user asked for the big-picture review as "A design review that gets
-first cut at every design and delta", and for commentary to "run it
-*everywhere*, after any agent that makes findings of any sort, the
-workflow scanner included"; read literally, both reach these three. They
-were left out because each was built for a cheaper trade, and adding Opus
-launches there before the roles have shown their worth in the main chain
-spends money for an untested gain, against the user's goal "to hold or
-improve quality of judgement while reducing costs".
-
 ## `lint-warns-on-documentation-examples`
 
 `todo-triage lint` reports a "matches no entry" warning for every

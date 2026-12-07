@@ -40,6 +40,12 @@
 - **Changed: more reviewers run in parallel on Claude.** The test and
   tracer reviewers in deep review run as a pair, as do the big-picture and
   design reviewers; on Codex each pair runs one after the other.
+- **New: the fit report shows each model's cost as a multiple of
+  Opus's.** Each window of `fit-report.txt` now opens with a table: per
+  LLM model and token category, its coefficient over the reference
+  model's, with 5th–95th percentile intervals from the bootstrap. The
+  reference is the fitted Opus model by default; `scripts/quota_fit.py
+  --reference MODEL` names another. README: **Quota cost model**.
 - **New: usage reports across hosts in one command.**
   `scripts/agent_usage.py` and `scripts/cache_ttl_model.py` take
   `--hosts [FILE]`, which runs `scripts/usage_collect.py`'s collector on the

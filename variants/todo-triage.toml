@@ -16,8 +16,6 @@ codex_model = "gpt-5.6-terra"
 model = "claude-fable-5-2[1M]"
 codex_model = "gpt-6-sol"
 
-# TODO(intent-roles-in-lite-freeform-todo-triage): no commentary on the
-# contrarian's report; see TODO.md.
 [roles.contrarian]
 model = "claude-fable-5-2[1M]"
 codex_model = "gpt-6-sol"

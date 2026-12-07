@@ -1579,6 +1579,7 @@ several tiers is an error before anything is fitted.
 scripts/quota_fit.py [--observations FILE] [--profiles FILE] [--model-out FILE]
                      [--report-out FILE] [--window KEY ...] [--bin-minutes N]
                      [--min-share F] [--bootstrap N] [--seed N]
+                     [--reference MODEL]
 ```
 
 Per window (`--window`, default `seven_day`) and profile, the observations
@@ -1609,6 +1610,17 @@ and says whether the report was already replaced.
 **Reading the report.** Its first lines are `created`, the options, the
 cost model's path and the training tier. Then per window:
 
+- the **multipliers**: one row per fitted LLM model, one column per token
+  category, each coefficient as a multiple of the reference model's in the
+  same category, with its 5th–95th percentile interval when the bootstrap
+  ran. The reference is `--reference MODEL`, by default the fitted model
+  with `opus` in its name that has the most list-price cost; a `1x =` row
+  gives its coefficients in percent per million tokens. The reference's
+  own row is 1.00x, its interval its resamples divided by its fit: how
+  well its own rate is known. Every other row's interval is of the ratio
+  within each resample, so it reflects the uncertainty of the ratio itself,
+  which is narrower than dividing the two coefficients' intervals. `-` is a
+  category not fitted for that model or the reference;
 - per profile, the observations usable and left out by reason (`reset`,
   `saturated`, `decrease`, whole-number), the bins and the rise in them;
 - the unfitted columns, with their tokens and share of list-price cost;

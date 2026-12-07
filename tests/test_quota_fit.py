@@ -596,3 +596,69 @@ def test_bad_observations_file(tmp_path, capsys, content):
     assert qf.main(["--observations", str(tmp_path / "obs.jsonl"), "--profiles", str(tmp_path / "p.toml"),
                     "--model-out", "-"]) == 1
     assert capsys.readouterr().err.startswith("quota_fit.py: ")
+
+
+def _multipliers(text: str) -> dict[str, list[str]]:
+    """The multiplier table's rows: model to its five cells."""
+    block = text.split("multipliers vs ", 1)[1].split("\nper profile:", 1)[0]
+    rows = {}
+    for line in block.splitlines():
+        parts = re.split(r"  +", line.strip())
+        if len(parts) == 1 + len(CATS) and parts[0] != "model":
+            rows[parts[0]] = parts[1:]
+    return rows
+
+
+def test_report_multipliers_relative_to_opus_with_intervals(tmp_path):
+    _, text = fit_of(tmp_path, synth({"alpha": 1.0, "beta": 1.0}, linear(COEF), rounding=False),
+                     "--bootstrap", "40")
+    assert f"multipliers vs {OPUS} (= 1x), per token category [5th, 95th percentile]:" in text
+    rows = _multipliers(text)
+    assert list(rows) == ["1x =", OPUS, SONNET]
+    assert float(rows["1x ="][CATS.index("output")]) == pytest.approx(2.0, rel=0.05)
+    for c, cell in zip(CATS, rows[OPUS]):
+        if (OPUS, c) not in COEF:
+            assert cell == "-"
+            continue
+        lo, hi = map(float, re.fullmatch(r"1\.00x \[(\S+), (\S+)\]", cell).groups())
+        assert lo <= 1.0 <= hi
+    assert rows[SONNET][CATS.index("cache_write_5m")] == "-"  # sonnet has no such column
+    for c, want in (("cache_read", 0.8), ("output", 0.4)):
+        m = re.fullmatch(r"(\S+)x \[(\S+), (\S+)\]", rows[SONNET][CATS.index(c)])
+        got, lo, hi = map(float, m.groups())
+        assert got == pytest.approx(want, abs=0.05) and lo <= got <= hi
+
+
+def test_report_multipliers_reference_option_and_no_bootstrap(tmp_path):
+    _, text = fit_of(tmp_path, synth({"alpha": 1.0, "beta": 1.0}, linear(COEF), rounding=False),
+                     "--bootstrap", "0", "--reference", SONNET)
+    assert f"multipliers vs {SONNET} (= 1x), per token category:" in text
+    rows = _multipliers(text)
+    assert list(rows) == ["1x =", SONNET, OPUS]
+    assert rows[SONNET][CATS.index("output")] == "1.00x"
+    assert rows[OPUS][CATS.index("output")] == "2.50x"
+    assert rows[OPUS][CATS.index("cache_write_5m")] == "-"  # the reference has no such column
+
+
+def test_report_multipliers_without_a_fitted_opus(tmp_path):
+    ranges = {(SONNET, "cache_read"): 2_000_000, (SONNET, "output"): 40_000}
+    _, text = fit_of(tmp_path, synth({"alpha": 1.0}, linear(COEF), ranges=ranges), "--bootstrap", "0")
+    assert "multipliers: no reference model (no fitted opus model; name one with --reference)" in text
+    _, text = fit_of(tmp_path, synth({"alpha": 1.0}, linear(COEF), ranges=ranges), "--bootstrap", "0",
+                     "--reference", OPUS)
+    assert f"multipliers: reference {OPUS} has no fitted column in this window" in text
+
+
+def test_multiplier_interval_is_of_each_resamples_ratio():
+    cols = [(OPUS, "output"), (SONNET, "output")]
+    # The coefficients move together across resamples, so the ratio does not move at all; a draw with
+    # a zero reference coefficient has no ratio and is counted.
+    samples = [[k, k / 2] for k in (1.0, 2.0, 3.0, 4.0)] + [[0.0, 1.0]]
+    wf = dataclasses.make_dataclass("W", ["columns", "model", "boot", "train_bins"])(
+        qf.Columns(cols, []), qf.Fit("model", [], [2.0, 1.0], [], 0.0, None),
+        qf.Bootstrap(None, 5, 0, samples), [])
+    lines = qf.multiplier_lines(wf, OPUS)
+    row = {r.split()[0]: r for r in lines}
+    assert "0.50x [0.50, 0.50]" in row[SONNET]
+    assert re.search(r"1\.00x \[0\.\d+, 1\.\d+\]", row[OPUS])
+    assert lines[-1] == f"  up to 1 resamples with a zero {OPUS} coefficient are left out of a ratio's interval"

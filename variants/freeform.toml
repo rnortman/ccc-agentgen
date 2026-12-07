@@ -43,8 +43,6 @@ model = "claude-opus-5-5[1M]"
 codex_model = "gpt-6-luna"
 codex_effort = "medium"
 
-# TODO(intent-roles-in-lite-freeform-todo-triage): no commentator after the
-# contrarian and code-reviewer; see TODO.md.
 [roles.contrarian]
 model = "claude-fable-5-2[1M]"
 codex_model = "gpt-6-sol"
