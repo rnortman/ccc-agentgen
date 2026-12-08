@@ -1523,17 +1523,29 @@ are known. A call that cannot be attributed is counted by reason
 (`ambiguous`, `no_profile`, `outside_spans`, `unknown_account`, `no_span`)
 in the header and left out.
 
+Each call is put in an **entrypoint group** by its record's `entrypoint`,
+the label Claude Code ran under: `cli` (interactive), `sdk-cli` (a one-shot
+`claude -p` that nothing labelled), or `other`, any other label (`ccc`,
+`brenn`, …), on the assumption that the meters treat every custom label
+alike. A call without a label is put in `sdk-cli`, the label Claude Code
+gives a one-shot run by default; the header counts such calls as
+`entrypoint_missing`.
+
 Per profile and window, each pair of consecutive readings is one
 observation, with the tokens of every call of that profile between them,
-on any host, per LLM model and category:
+on any host, per entrypoint group, LLM model and category (a group with no
+call in the interval is absent):
 
 ```json
 {"kind": "observation", "profile": "alpha", "window": "seven_day",
  "from": "…", "until": "…",
  "value_from": 41.2, "value_until": 41.6, "delta": 0.4,
  "precise": true, "flag": null, "calls": 37,
- "tokens": {"claude-opus-5-5": {"input": 74, "cache_write_5m": 120000, "cache_write_1h": 0, "cache_read": 3900000, "output": 26000}}}
+ "tokens": {"other": {"claude-opus-5-5": {"input": 74, "cache_write_5m": 120000, "cache_write_1h": 0, "cache_read": 3900000, "output": 26000}}}}
 ```
+
+The dataset file is format 2; `quota_fit.py` reads only that format, so
+re-run `quota_dataset.py` after upgrading.
 
 `precise` is true when both readings are. `flag` is the first that applies:
 `reset` (the window's `resets_at` moved by more than a minute), `saturated`
@@ -1541,8 +1553,9 @@ on any host, per LLM model and category:
 (any other fall, which is the switch from whole-number to one-decimal
 readings), else null. Every interval is kept; the fit chooses. The first
 line is a `dataset` header: the period, each host's collection time and
-calls, the readings' counts, the account map, and the attribution counts
-per profile and per reason; a summary of it goes to stderr. A profile with
+calls, the readings' counts, the account map, the attribution counts per
+profile and per reason, and per entrypoint group the attributed calls,
+tokens and labels (`groups`); a summary of it goes to stderr. A profile with
 calls and no readings (an API-key account) is listed with `readings` false
 and has no observations.
 
@@ -1596,6 +1609,36 @@ refits on resampled bins for 5th–95th percentile intervals; `0` skips it.
 A resample whose fit does not converge is left out of the intervals and
 counted in the report. Calls of every `speed` are fitted as one model.
 
+The model and two reference fits use each column's tokens summed over the
+entrypoint groups; they are reported for comparison. Three **group fits**
+give the entrypoint a part:
+
+- `group multiplier`: the model's columns, pricing `other` tokens, times
+  one multiplier for `sdk-cli` and one for `cli` (two more parameters),
+  both relative to `other`. Right if a label scales every token alike.
+  **The cost model is written from this fit, priced for `other` tokens**:
+  the cost model is for tuning workflows going forward, and one-shot work
+  now runs under a set label (`ccc`, `brenn`). All bins inform the shared
+  coefficients, those from before any `other` traffic included, through
+  the other groups' multipliers. With no `sdk-cli` in the data (a period
+  after the switch) `other` is still priced apart from `cli`;
+- `group x category multiplier`: one multiplier per (group, category), the
+  test of whether the discount differs by token category;
+- `full split`: separate columns per group, each group's chosen by
+  `--min-share` of that group's own list-price cost.
+
+The other two are reported only. The multiplier fits are bilinear and
+solved by Gauss-Newton (each step one non-negative least-squares fit). When
+the data puts `other`'s price for a category at 0 while `sdk-cli` or `cli`
+still pay, the multipliers relative to `other` are unbounded: the fit is
+then solved anchored at another group and converted back, the report says
+"`other` price for <category> -> 0" and how often, and those multipliers
+read `inf` and count at +inf in the intervals. A **cross-validation** compares all six
+fits: each (profile, UTC day) block of training bins — neighbouring bins
+are correlated, so single bins would flatter — is left out in turn and
+predicted from the fit on the rest. In-sample R² always favours more
+parameters; the lowest CV error is the fit that predicts best.
+
 **Where the outputs go.** The cost model goes to `--model-out`, by default
 `cost-model.json` in the state directory; `-` writes none. The report goes
 to `--report-out` (`-` for stdout), by default `fit-report.txt` beside the
@@ -1608,12 +1651,13 @@ carry the same `created` time. If a rename fails, the error names the file
 and says whether the report was already replaced.
 
 **Reading the report.** Its first lines are `created`, the options, the
-cost model's path and the training tier. Then per window:
+cost model's path, the fit it is written from and the training tier. Then
+per window:
 
 - the **multipliers**: one row per fitted LLM model, one column per token
-  category, each coefficient as a multiple of the reference model's in the
-  same category, with its 5th–95th percentile interval when the bootstrap
-  ran. The reference is `--reference MODEL`, by default the fitted model
+  category, each cost-model coefficient (`other`-entrypoint tokens) as a
+  multiple of the reference model's in the same category, with its
+  5th–95th percentile interval (bin bootstrap) when the bootstrap ran. The reference is `--reference MODEL`, by default the fitted model
   with `opus` in its name that has the most list-price cost; a `1x =` row
   gives its coefficients in percent per million tokens. The reference's
   own row is 1.00x, its interval its resamples divided by its fit: how
@@ -1621,11 +1665,17 @@ cost model's path and the training tier. Then per window:
   within each resample, so it reflects the uncertainty of the ratio itself,
   which is narrower than dividing the two coefficients' intervals. `-` is a
   category not fitted for that model or the reference;
+- the **entrypoint multipliers**: `other` 1.00x, `sdk-cli` and `cli` as
+  multiples of it, the same for every model and category, each with the
+  5th–95th percentile of the ratio in each (profile, UTC day) block
+  bootstrap resample. A token costs its model and category's multiple of
+  `other` opus, times its entrypoint's multiple. These two tables are what
+  everything costs;
 - per profile, the observations usable and left out by reason (`reset`,
   `saturated`, `decrease`, whole-number), the bins and the rise in them;
 - the unfitted columns, with their tokens and share of list-price cost;
-- for the model and two reference fits: parameters, root-mean-square
-  residual in percent points, R², and each training profile's observed
+- for the model (the single-regime fit, ignoring the entrypoint) and two
+  reference fits: parameters, root-mean-square residual in percent points, R², and each training profile's observed
   against predicted total rise. The reference fits are `per-model`, one
   constant per LLM model, and `proportional`, one constant overall, both in
   percent per dollar of list price, on the same bins and columns. They
@@ -1644,7 +1694,24 @@ cost model's path and the training tier. Then per window:
   tier, with observed and predicted rise and the residual, and its tokens
   the cost model cannot cost (unfitted columns, models with no entry) with
   their share of list-price cost, so that the residual is not read as
-  unlogged consumption when it is uncosted tokens.
+  unlogged consumption when it is uncosted tokens;
+- the entrypoint groups' tokens and share of list-price cost, then each
+  group fit like the model fit, with: for the multiplier fits, the
+  multipliers relative to `other` with a bin-bootstrap and a (profile,
+  UTC day) block-bootstrap interval (`-` where a group has no tokens with
+  a nonzero coefficient, or a category no `other` tokens to compare
+  with), and how many resamples each interval leaves out because the
+  multiplier is not identified in them, then the shared (`other`)
+  coefficients; for the full split, the group columns left out, every
+  coefficient with its interval and its ratio to the `other` column of
+  the same model and category (each counting the resamples without the
+  column's tokens it leaves out), the training bins with tokens in the column (flagged when
+  fewer than its group has columns), and how many coefficients are 0 and
+  how many intervals reach 0 — columns the data cannot estimate;
+- the **out-of-sample** table: per fit, its parameters, in-sample R² and
+  rmse, cross-validated SSR, rmse and R², and for each `train = false`
+  profile observed less predicted rise and rmse, then the fit with the
+  lowest cross-validated rmse.
 
 **Cost model.**
 
@@ -1658,6 +1725,7 @@ cost model's path and the training tier. Then per window:
                         "cache_read": 0.0004, "output": 0.05}},
    "fit": {"from": "…", "until": "…", "profiles": ["alpha"], "bins": 96,
            "bin_minutes": 60, "rmse": 0.21, "r2": 0.83,
+           "form": "group multiplier", "entrypoint_group": "other",
            "intervals": {"claude-opus-5-5": {"cache_read": [0.0002, 0.0006]}}}}}}
 ```
 
@@ -1667,7 +1735,13 @@ times its model's coefficient divided by `per_tokens`, in `unit` of a
 record's exact `model`. A `null` coefficient, or a model with no entry,
 means not fitted: those tokens cost nothing in the sum and are to be
 reported as uncosted. `intervals` is present when the bootstrap ran and
-at least one resample converged.
+at least one resample converged. The coefficients are the group multiplier
+fit's for `other`-entrypoint tokens (`form`, `entrypoint_group`), applied
+to every call whatever its entrypoint: the model prices work as it runs
+from now on, not past usage, and `cli` and `sdk-cli` calls are costed as
+if run under a set label. Every coefficient is `null` when the training
+bins have no `other` tokens: nothing then prices them, and the report says
+so rather than pricing a pool of the other groups.
 
 **Using the cost model.** `scripts/agent_usage.py` and
 `scripts/cache_ttl_model.py` take `--cost-model [FILE]` (without a value,

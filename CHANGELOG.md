@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **New: the quota fit tests whether the Claude Code entrypoint changes
+  quota cost.** `scripts/quota_dataset.py` splits each observation's
+  tokens into entrypoint groups — `cli`, `sdk-cli` and `other` (any other
+  label, such as `ccc` or `brenn`; a call with no label counts as
+  `sdk-cli`) — and `scripts/quota_fit.py` reports three more fits beside
+  the model: one multiplier per group, one per group and token category,
+  and separate columns per group, then compares all fits by leaving out
+  one (profile, UTC day) block of bins at a time. `cost-model.json` keeps
+  its format, but what it holds changed: see the next entry. **Action
+  needed:** the observations file is now format 2; re-run
+  `quota_dataset.py` before `quota_fit.py` (the usual collect–dataset–fit
+  sequence already does). README: **Quota cost model**.
+- **Changed: `cost-model.json` now prices work run under a set entrypoint
+  label (`ccc`, `brenn`).** Its coefficients come from the group
+  multiplier fit, whose shared coefficients price the `other` group, with
+  `sdk-cli` and `cli` as multipliers of it (on today's data `sdk-cli` tokens
+  cost 1.25× what `other` tokens do on the seven-day meter and 1.98× on the
+  five-hour one), so most coefficients are lower than before. A period with
+  no `sdk-cli` traffic still prices `other` apart from `cli`; one with no
+  `other` traffic gives null coefficients. It is meant for tuning
+  workflows going forward, so every call is costed as if labelled,
+  including interactive (`cli`) and `sdk-cli` calls. `fit` gains `form`
+  and `entrypoint_group`; readers are unchanged. The report opens with the
+  cost model's coefficients relative to opus and a table of entrypoint
+  multipliers relative to `other`. README: **Quota cost model**.
+
 - **New: two review roles that check work against what the user wants,
   both on Opus.** Each reads through the user's four "lenses": what the
   user would say, rules put in the user's mouth, lazy or rubber-stamp

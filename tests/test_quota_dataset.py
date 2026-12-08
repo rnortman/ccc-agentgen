@@ -222,16 +222,48 @@ def test_observations_intervals_and_token_sums(tmp_path):
     sd = by[("alpha", "seven_day")]
     assert (sd["from"], sd["until"]) == (t("10:00"), t("10:10"))
     assert sd["calls"] == 3
-    assert sd["tokens"] == {
+    assert sd["tokens"] == {"sdk-cli": {
         MODEL: {"input": 2, "cache_write_5m": 20, "cache_write_1h": 0, "cache_read": 1100, "output": 505},
         OTHER: {"input": 1, "cache_write_5m": 10, "cache_write_1h": 0, "cache_read": 50, "output": 5},
-    }
-    assert list(sd["tokens"]) == [MODEL, OTHER]
+    }}
+    assert list(sd["tokens"]["sdk-cli"]) == [MODEL, OTHER]
     assert by[("alpha", "five_hour")]["tokens"] == sd["tokens"]
     assert (sd["value_from"], sd["value_until"], sd["delta"]) == (1.2, 1.6, 0.4)
     assert sd["precise"] is True and sd["flag"] is None
     beta = by[("beta", "seven_day")]
     assert beta["calls"] == 0 and beta["tokens"] == {}
+
+
+@pytest.mark.parametrize("label, group", [
+    ("sdk-cli", "sdk-cli"), ("cli", "cli"), ("ccc", "other"), ("brenn", "other"), ("anything", "other"),
+    (None, "sdk-cli"),
+])
+def test_entrypoint_group(label, group):
+    assert qd.entrypoint_group(label) == group
+
+
+def test_observations_split_tokens_by_entrypoint_group(tmp_path, capsys):
+    rec, pd = setup(tmp_path, {"h1": [
+        span("s1", "alpha", "09:00", None),
+        dict(call("s1", "10:01", read=1), entrypoint="sdk-cli"),
+        dict(call("s1", "10:02", read=2), entrypoint="cli"),
+        dict(call("s1", "10:03", read=4), entrypoint="ccc"),
+        dict(call("s1", "10:04", read=8, model=OTHER), entrypoint="brenn"),
+        call("s1", "10:05", read=16),  # no entrypoint: sdk-cli
+        dict(call("s1", "10:06", read=32), entrypoint=None),
+    ]}, [poll("alpha", "10:00", S(1.0)), poll("alpha", "10:10", S(1.5))])
+    header, obs = qd.build(rec, pd, None, None)
+    (o,) = obs
+    assert list(o["tokens"]) == ["sdk-cli", "cli", "other"]
+    assert {g: {m: t["cache_read"] for m, t in ms.items()} for g, ms in o["tokens"].items()} == {
+        "sdk-cli": {MODEL: 1 + 16 + 32}, "cli": {MODEL: 2}, "other": {MODEL: 4, OTHER: 8}}
+    assert header["entrypoint_missing"] == 2
+    assert {g: (v["calls"], v["labels"]) for g, v in header["groups"].items()} == {
+        "sdk-cli": (3, {"sdk-cli": 1}), "cli": (1, {"cli": 1}), "other": (2, {"brenn": 1, "ccc": 1})}
+    assert header["groups"]["other"]["tokens"] == (1 + 10 + 4 + 5) + (1 + 10 + 8 + 5)
+    assert qd.main(["--records", str(rec), "--polls", str(pd), "--out", "-"]) == 0
+    assert ("entrypoint groups (attributed calls): sdk-cli 3, cli 1, other 2 (brenn 1, ccc 1); "
+            "2 without an entrypoint, put in sdk-cli") in capsys.readouterr().err
 
 
 def flags(tmp_path, pairs: list[tuple[str, dict, dict | None]]) -> list:
@@ -273,7 +305,7 @@ def test_header_counts_profile_with_calls_and_no_readings(tmp_path):
         span("s2", "alpha", "09:00", None), call("s2", "10:00"),
         span("s3", "alpha", "09:00", None), call("s3", "23:30"),  # after the period
     ]}, [poll("alpha", "08:00", S(1)), poll("alpha", "09:00", S(2)), poll("beta", "09:00", S(2))])
-    assert header["kind"] == "dataset" and header["format"] == 1
+    assert header["kind"] == "dataset" and header["format"] == 2
     assert header["attributed"] == {
         "alpha": {"calls": 1, "tokens": 116, "readings": True},
         "beta": {"calls": 0, "tokens": 0, "readings": True},
@@ -301,6 +333,8 @@ def test_header_counts_profile_with_calls_and_no_readings(tmp_path):
     (lambda rec: write_jsonl(rec / "h1.jsonl", [dict(owner("s1", "a"), account=None)]),
      "session-owner span without an account"),
     (lambda rec: write_jsonl(rec / "h1.jsonl", [span("s1", 3, "09:00", None)]), "profile is not a string"),
+    (lambda rec: write_jsonl(rec / "h1.jsonl", [dict(call("s1", "10:00"), entrypoint=7)]),
+     "entrypoint is not a string"),
     (lambda rec: write_jsonl(rec / "h1.jsonl", [{k: v for k, v in call("s1", "10:00").items() if k != "session"}]),
      "not a record with a session"),
     (lambda rec: write_jsonl(rec / "h1.jsonl", [dict(call("s1", "10:00"), kind="other")]), "unknown record kind"),

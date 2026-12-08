@@ -27,15 +27,25 @@ the sessions that have a `session-owner` span and whose `ccc`/`brenn`
 spans all name one profile; an account seen with two profiles maps to
 nothing.
 
+Each call is put in an entrypoint group by its record's `entrypoint` (the
+Claude Code entrypoint label): `cli` (interactive), `sdk-cli` (one-shot
+`claude -p` with no label of its own), or `other` for any other label
+(`ccc`, `brenn`, ...). A call with no label is put in `sdk-cli`, the label
+Claude Code gives a one-shot run when nothing sets one, and is counted in
+the header's `entrypoint_missing`.
+
 For each (profile, window), each pair of consecutive readings (r0, r1) is
 one observation over (`r0.at`, `r1.at`] with the tokens of every call of
-that profile in it, on any host, per LLM model and category. `flag` is the
+that profile in it, on any host, per entrypoint group, LLM model and
+category (`tokens.<group>.<model>.<category>`; a group with no call in the
+interval is absent). `flag` is the
 first of `reset` (r0 has a `resets_at` and r1's is absent or more than 60 s
 away), `saturated` (a value of 100 or more), `decrease` (a negative
 `delta`), else null; `precise` is both readings' precision. The first line
 is a `dataset` header with the period, per host the calls, the readings'
-counts, the account map and the attribution counts; the same summary goes
-to stderr.
+counts, the account map, the attribution counts, and per entrypoint group
+the attributed calls and tokens and the labels in it (`groups`); the same
+summary goes to stderr.
 
 Exit 0 on success, 1 on an unreadable or inconsistent input, 2 on a usage
 error. Standard library only; Python 3.11 or newer.
@@ -57,13 +67,22 @@ from quota_readings import ReadError, Reading, default_polls_dir, read_polls  # 
 from session_log import format_ts, parse_utc, parse_when  # noqa: E402
 from usage_collect import _xdg, default_out_dir, manifest_problem, write_atomic  # noqa: E402
 
-FORMAT = 1  # this file's version, carried in its header
+FORMAT = 2  # this file's version, carried in its header; 2 added the entrypoint groups
 CATEGORIES = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")
 COLLECT_MARGIN = timedelta(minutes=10)
 RESET_TOLERANCE = timedelta(seconds=60)
 FLAGS = ("reset", "saturated", "decrease")  # an observation's `flag`, in order of precedence
 REASONS = ("ambiguous", "no_profile", "outside_spans", "unknown_account", "no_span")
 SPAN_SOURCES = ("ccc", "brenn")
+GROUPS = ("sdk-cli", "cli", "other")  # entrypoint groups; the first is the fits' baseline
+MISSING_GROUP = "sdk-cli"  # the group of a call whose record has no entrypoint
+
+
+def entrypoint_group(entrypoint: str | None) -> str:
+    """The entrypoint group of a call's `entrypoint` label."""
+    if entrypoint is None:
+        return MISSING_GROUP
+    return entrypoint if entrypoint in ("sdk-cli", "cli") else "other"
 
 
 class DatasetError(Exception):
@@ -81,6 +100,7 @@ class Call:
     ts: datetime
     model: str
     tokens: dict[str, int]
+    entrypoint: str | None = None
 
 
 @dataclass
@@ -175,9 +195,13 @@ def read_records(records: Path) -> Gathered:
                 if rec.get("kind") == "call":
                     if not isinstance(rec.get("model"), str):
                         raise DatasetError(f"{where}: call without a model")
+                    entrypoint = rec.get("entrypoint")
+                    if entrypoint is not None and not isinstance(entrypoint, str):
+                        raise DatasetError(f"{where}: entrypoint is not a string")
                     calls.append(Call(label, rec["session"], _time(rec.get("ts"), f"{where}.ts"),
                                       rec["model"],
-                                      {c: _count(rec.get(c), f"{where}.{c}") for c in CATEGORIES}))
+                                      {c: _count(rec.get(c), f"{where}.{c}") for c in CATEGORIES},
+                                      entrypoint))
                 elif rec.get("kind") == "span":
                     s = sessions.setdefault(key, Session())
                     source = rec.get("source")
@@ -264,13 +288,15 @@ def flag(r0: Reading, r1: Reading) -> str | None:
     return None
 
 
-def _sum_tokens(calls: list[Call]) -> dict[str, dict[str, int]]:
-    out: dict[str, dict[str, int]] = {}
+def _sum_tokens(calls: list[Call]) -> dict[str, dict[str, dict[str, int]]]:
+    """Tokens per entrypoint group (in GROUPS order), LLM model (sorted) and category."""
+    out: dict[str, dict[str, dict[str, int]]] = {}
     for c in calls:
-        t = out.setdefault(c.model, dict.fromkeys(CATEGORIES, 0))
+        t = out.setdefault(entrypoint_group(c.entrypoint), {}).setdefault(
+            c.model, dict.fromkeys(CATEGORIES, 0))
         for k in CATEGORIES:
             t[k] += c.tokens[k]
-    return {m: out[m] for m in sorted(out)}
+    return {g: {m: out[g][m] for m in sorted(out[g])} for g in GROUPS if g in out}
 
 
 def observations(readings: list[Reading], calls_by_profile: dict[str, list[Call]]) -> list[dict]:
@@ -312,6 +338,8 @@ def build(records: Path, polls: Path, since: datetime | None,
     attributed: dict[str, dict] = {}
     unattributed = {r: {"calls": 0, "tokens": 0} for r in REASONS}
     calls_by_profile: dict[str, list[Call]] = {}
+    groups = {gr: {"calls": 0, "tokens": 0, "labels": {}} for gr in GROUPS}
+    missing = 0
     for c in g.calls:
         if (start is not None and c.ts < start) or c.ts >= end:
             continue
@@ -326,6 +354,13 @@ def build(records: Path, polls: Path, since: datetime | None,
         a["calls"] += 1
         a["tokens"] += n
         calls_by_profile.setdefault(profile, []).append(c)
+        gr = groups[entrypoint_group(c.entrypoint)]
+        gr["calls"] += 1
+        gr["tokens"] += n
+        if c.entrypoint is None:
+            missing += 1
+        else:
+            gr["labels"][c.entrypoint] = gr["labels"].get(c.entrypoint, 0) + 1
     for cs in calls_by_profile.values():
         cs.sort(key=lambda c: c.ts)
     for r in readings:
@@ -335,7 +370,9 @@ def build(records: Path, polls: Path, since: datetime | None,
                         for label, h in g.hosts.items()},
               "polls": counts.to_json(), "accounts": dict(sorted(accounts.items())),
               "accounts_conflicting": conflicting,
-              "attributed": dict(sorted(attributed.items())), "unattributed": unattributed}
+              "attributed": dict(sorted(attributed.items())), "unattributed": unattributed,
+              "groups": {gr: {**v, "labels": dict(sorted(v["labels"].items()))} for gr, v in groups.items()},
+              "entrypoint_missing": missing}
     return header, observations(readings, calls_by_profile)
 
 
@@ -347,6 +384,11 @@ def summary(header: dict, n_obs: int) -> str:
         for p, a in header["attributed"].items()))
     lines.append("unattributed: " + (", ".join(
         f"{r} {u['calls']}" for r, u in header["unattributed"].items() if u["calls"]) or "none"))
+    lines.append("entrypoint groups (attributed calls): " + ", ".join(
+        f"{gr} {v['calls']}" + (f" ({', '.join(f'{k} {n}' for k, n in v['labels'].items())})"
+                                if set(v["labels"]) - {gr} else "")
+        for gr, v in header["groups"].items())
+        + f"; {header['entrypoint_missing']} without an entrypoint, put in {MISSING_GROUP}")
     lines.append(f"accounts: {len(header['accounts'])} mapped, "
                  f"{len(header['accounts_conflicting'])} conflicting")
     return "".join(f"quota_dataset.py: {line}\n" for line in lines)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import json
+import math
 import random
 import re
 import sys
@@ -57,15 +58,17 @@ def tok(**by_model: dict[str, int]) -> dict:
 
 
 def obs(profile: str, start: float, end: float, delta: float, tokens: dict | None = None, *,
-        precise=True, flag=None, window="seven_day") -> dict:
-    tokens = tokens or {}
+        precise=True, flag=None, window="seven_day", group="other", groups: dict | None = None) -> dict:
+    """An observation whose `tokens` (model -> category) are all of `group`, or given per group."""
+    if groups is None:
+        groups = {group: tokens} if tokens else {}
     return {"kind": "observation", "profile": profile, "window": window, "from": ts(start),
             "until": ts(end), "value_from": 10.0, "value_until": 10.0 + delta, "delta": delta,
             "precise": precise, "flag": flag,
-            "calls": sum(1 for _ in tokens), "tokens": tokens}
+            "calls": sum(len(t) for t in groups.values()), "tokens": groups}
 
 
-HEADER = {"kind": "dataset", "format": 1, "from": ts(0), "until": ts(10_000)}
+HEADER = {"kind": "dataset", "format": 2, "from": ts(0), "until": ts(10_000)}
 
 
 def write_obs(path: Path, lines: list[dict]) -> Path:
@@ -261,7 +264,7 @@ def test_fits_quota_dataset_output(tmp_path):
         if i < 12:
             lines.append({"kind": "call", "host": "h1", "session": "s1", "ts": at(10 * i + 5),
                           "model": OPUS, "input": 0, "cache_write_5m": 0, "cache_write_1h": 0,
-                          "cache_read": 0, "output": 100_000})
+                          "cache_read": 0, "output": 100_000, "entrypoint": "ccc"})
     (rec / "h1.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
     (rec / "manifest.json").write_text(json.dumps(
         {"format": 2, "hosts": {"h1": {"collected": f"{day}T23:00:00.000Z", "since": None, "until": None}}}))
@@ -372,7 +375,7 @@ def test_reference_fits_recover_their_constants(tmp_path):
 def test_unfitted_tokens_stay_out_of_the_reference_regressors(tmp_path):
     lines = synth({"alpha": 1.0, "beta": 1.0}, list_price({OPUS: 0.5, SONNET: 0.5}), rounding=False)
     for x in lines:  # a column far below the share, priced at a rise it does not cause
-        x["tokens"][OPUS]["input"] = 1
+        x["tokens"]["other"][OPUS]["input"] = 1
     _, text = fit_of(tmp_path, lines, "--bootstrap", "0", "--min-share", "0.01")
     assert "constant all models: 0.5 percent" in text
     assert f"constant {OPUS}: 0.5 percent" in text
@@ -612,7 +615,8 @@ def _multipliers(text: str) -> dict[str, list[str]]:
 def test_report_multipliers_relative_to_opus_with_intervals(tmp_path):
     _, text = fit_of(tmp_path, synth({"alpha": 1.0, "beta": 1.0}, linear(COEF), rounding=False),
                      "--bootstrap", "40")
-    assert f"multipliers vs {OPUS} (= 1x), per token category [5th, 95th percentile]:" in text
+    assert (f"cost model (group multiplier fit, priced for other-entrypoint tokens: ccc, brenn, ...): "
+            f"multipliers vs {OPUS} (= 1x), per token category [5th, 95th percentile, bin bootstrap]:") in text
     rows = _multipliers(text)
     assert list(rows) == ["1x =", OPUS, SONNET]
     assert float(rows["1x ="][CATS.index("output")]) == pytest.approx(2.0, rel=0.05)
@@ -654,11 +658,456 @@ def test_multiplier_interval_is_of_each_resamples_ratio():
     # The coefficients move together across resamples, so the ratio does not move at all; a draw with
     # a zero reference coefficient has no ratio and is counted.
     samples = [[k, k / 2] for k in (1.0, 2.0, 3.0, 4.0)] + [[0.0, 1.0]]
-    wf = dataclasses.make_dataclass("W", ["columns", "model", "boot", "train_bins"])(
-        qf.Columns(cols, []), qf.Fit("model", [], [2.0, 1.0], [], 0.0, None),
-        qf.Bootstrap(None, 5, 0, samples), [])
-    lines = qf.multiplier_lines(wf, OPUS)
+    lines = qf.ratio_lines(cols, [2.0, 1.0], samples, OPUS, "head")
     row = {r.split()[0]: r for r in lines}
     assert "0.50x [0.50, 0.50]" in row[SONNET]
     assert re.search(r"1\.00x \[0\.\d+, 1\.\d+\]", row[OPUS])
     assert lines[-1] == f"  up to 1 resamples with a zero {OPUS} coefficient are left out of a ratio's interval"
+
+
+# --- entrypoint groups ------------------------------------------------------
+
+GPROFILES = qf.Profiles({"big": 1.0, "small": 0.2},
+                        {"alpha": ("big", True), "beta": ("big", True), "gamma": ("small", False)})
+# Each group's token draw ranges: every group has every column, cli the least.
+GRANGES = {"sdk-cli": RANGES, "cli": {k: v // 4 for k, v in RANGES.items()}, "other": RANGES}
+
+
+def synth_groups(rise_of, *, profiles=("alpha", "beta", "gamma"), n=400, step=8, seed=5,
+                 granges=GRANGES, present=lambda p, g, i: True) -> list:
+    """Observation objects every `step` minutes with tokens in every group of `granges` for
+    which `present(profile, group, i)`; the rise is `rise_of(groups)`, exact, times 5 for gamma
+    (the small tier)."""
+    rng = random.Random(seed)
+    out = []
+    for p in profiles:
+        for i in range(n):
+            groups: dict[str, dict[str, dict[str, int]]] = {}
+            for g, ranges in granges.items():
+                if not present(p, g, i):
+                    continue
+                for (m, c), hi in ranges.items():
+                    groups.setdefault(g, {}).setdefault(m, dict.fromkeys(CATS, 0))[c] = rng.randrange(hi)
+            rise = rise_of(groups) * (5 if p == "gamma" else 1)
+            out.append(qf._observation(obs(p, i * step, (i + 1) * step, rise, groups=groups), "synth"))
+    return out
+
+
+def grouped(coef, mult):
+    """Rise: each group's tokens times COEF-like coefficients times mult(group, category)."""
+    return lambda groups: sum(n / 1e6 * coef[(m, c)] * mult(g, c)
+                              for g, t in groups.items() for m, cs in t.items() for c, n in cs.items()
+                              if (m, c) in coef)
+
+
+def window_fit(observations, **kw):
+    opts = {"bin_minutes": 60, "min_share": 0.005, "n_boot": 0, "seed": 0, **kw}
+    return qf.fit_window("seven_day", observations, GPROFILES, **opts)
+
+
+def by_name(wf) -> dict:
+    return {gf.design.name: gf for gf in wf.groups.fits}
+
+
+def test_nnls_gram_matches_nnls():
+    rng = random.Random(7)
+    rows = [[rng.random() * 10, rng.random(), rng.random() * 100, 0.0] for _ in range(30)]
+    y = [2 * a + 0.5 * b - 0.01 * c + rng.random() for a, b, c, _ in rows]
+    ata = [[sum(r[i] * r[j] for r in rows) for j in range(4)] for i in range(4)]
+    atb = [sum(r[i] * v for r, v in zip(rows, y)) for i in range(4)]
+    assert qf.nnls_gram(ata, atb) == pytest.approx(qf.nnls(rows, y), rel=1e-9, abs=1e-12)
+
+
+def test_observation_groups_sum_into_tokens():
+    o = qf._observation(obs("alpha", 0, 8, 0.1, groups={"sdk-cli": tok(**{OPUS: {"output": 3}}),
+                                                        "other": tok(**{OPUS: {"output": 4}, SONNET: {"input": 1}})}),
+                        "x")
+    assert o.tokens == tok(**{OPUS: {"output": 7}, SONNET: {"input": 1}})
+    assert o.groups["other"][OPUS]["output"] == 4
+
+
+@pytest.mark.parametrize("tokens", [{OPUS: {c: 1 for c in CATS}}, {"bogus": {OPUS: {c: 1 for c in CATS}}}])
+def test_observation_tokens_must_be_per_group(tmp_path, capsys, tokens):
+    line = dict(obs("alpha", 0, 8, 0.1), tokens=tokens)
+    assert run(tmp_path, [line], "--model-out", "-") == 1
+    assert "not an observation" in capsys.readouterr().err
+
+
+def test_old_fits_do_not_depend_on_how_tokens_split_into_groups():
+    split = synth_groups(grouped(COEF, lambda g, c: {"sdk-cli": 1.0, "cli": 0.9, "other": 0.8}[g]))
+    merged = [dataclasses.replace(o, groups={"sdk-cli": o.tokens}) for o in split]
+    a, b = window_fit(split), window_fit(merged)
+    for f in ("model", "per_model", "proportional"):
+        assert getattr(a, f).coefficients == getattr(b, f).coefficients
+    # and the moment-based solve of the same designs agrees with them
+    for gf, f in zip(a.groups.fits[:3], (a.model, a.per_model, a.proportional)):
+        mo = qf.moments(qf.group_rows(a.train_bins, a.groups.zcols), [x.rise for x in a.train_bins],
+                        len(a.groups.zcols))
+        assert gf.design.solve(mo).params == pytest.approx(f.coefficients, rel=1e-7, abs=1e-12)
+
+
+def test_uniform_group_multiplier_is_recovered():
+    true = {"sdk-cli": 1.0, "cli": 0.9, "other": 0.8}
+    rise = grouped(COEF, lambda g, c: true[g])
+    observations = synth_groups(rise)
+    wf = window_fit(observations, n_boot=20)
+    fits = by_name(wf)
+    um = fits["group multiplier"]
+    # anchored at other: sdk-cli and cli are multiples of it, and the shared coefficients price other
+    assert um.solution.multipliers == {("sdk-cli", "all"): pytest.approx(1 / 0.8, rel=1e-6),
+                                       ("cli", "all"): pytest.approx(0.9 / 0.8, rel=1e-6)}
+    assert um.fit.r2 == pytest.approx(1, abs=1e-9)
+    assert dict(zip(um.design.cols, um.solution.params)) == pytest.approx(
+        {col: 0.8 * COEF.get(col, 0.0) for col in um.design.cols}, rel=1e-6, abs=1e-9)
+    assert um.solution.n_params == len(wf.columns.fitted) + 2
+    assert fits["model"].fit.r2 < 0.9999
+    # the per-category fit finds the same multiplier in every category
+    cat = fits["group x category multiplier"].solution.multipliers
+    assert {k: v for k, v in cat.items() if v is not None} == pytest.approx(
+        {(g, c): true[g] / 0.8 for g, c in cat if cat[(g, c)] is not None}, rel=1e-5)
+    assert len(um.boot) == 20 and len(um.block_boot) == 20
+    assert all(b.multipliers[("sdk-cli", "all")] == pytest.approx(1.25, rel=1e-6) for b in um.block_boot)
+    # held out: gamma's predicted rise is its true rise (five times the big tier's, scaled back by tier)
+    gamma = [o for o in observations if o.profile == "gamma"]
+    true_rise = sum(rise(o.groups) * 5 for o in gamma)
+    for name in ("group multiplier", "group x category multiplier", "full split"):
+        observed, predicted, rmse = wf.groups.held_out["gamma"][name]
+        assert (observed, predicted) == (pytest.approx(true_rise), pytest.approx(true_rise, rel=1e-6))
+        assert rmse == pytest.approx(0, abs=1e-6)
+    assert wf.groups.held_out["gamma"]["model"][2] > 1e-3  # the model fit blends the groups
+
+
+def test_category_dependent_multiplier_is_detected_by_the_category_fit():
+    true = {("other", "cache_read"): 0.5, ("cli", "output"): 0.6}
+    wf = window_fit(synth_groups(grouped(COEF, lambda g, c: true.get((g, c), 1.0))))
+    fits = by_name(wf)
+    cat = fits["group x category multiplier"]
+    assert cat.solution.multipliers == {
+        (g, c): pytest.approx(true.get((g, c), 1.0) / true.get(("other", c), 1.0), rel=1e-5)
+        for g in ("sdk-cli", "cli") for c in ("cache_write_5m", "cache_read", "output")}
+    assert cat.fit.r2 == pytest.approx(1, abs=1e-9)
+    assert fits["group multiplier"].fit.r2 < 0.9999
+    cv = wf.groups.cv
+    assert cv["group x category multiplier"].ssr < cv["group multiplier"].ssr / 100
+
+
+def test_full_split_recovers_separate_coefficients_and_drops_small_group_columns():
+    per_group = {"sdk-cli": COEF, "cli": {k: 2 * v for k, v in COEF.items()},
+                 "other": {k: v * (0.5 if k[0] == OPUS else 1.5) for k, v in COEF.items()}}
+
+    def rise(groups):
+        return sum(n / 1e6 * per_group[g].get((m, c), 0.0)
+                   for g, t in groups.items() for m, cs in t.items() for c, n in cs.items())
+
+    granges = {**GRANGES, "cli": {**GRANGES["cli"], (HAIKU, "input"): 3}}
+    wf = window_fit(synth_groups(rise, granges=granges))
+    full = by_name(wf)["full split"]
+    got = dict(zip(full.design.labels, full.solution.params))
+    assert got == pytest.approx({f"{g} {m} {c}": per_group[g][(m, c)] for g in qf.GROUPS for m, c in COEF},
+                                rel=1e-6)
+    assert full.fit.r2 == pytest.approx(1, abs=1e-9)
+    assert [col for col, _, _ in wf.groups.split.unfitted] == [("cli " + HAIKU, "input")]
+    assert full.solution.n_params == 3 * len(COEF)
+
+
+def test_multipliers_of_a_group_without_tokens_are_not_identified(tmp_path):
+    wf = window_fit(synth_groups(grouped(COEF, lambda g, c: 1.0), granges={"other": RANGES}))
+    fits = by_name(wf)
+    for name in ("group multiplier", "group x category multiplier"):
+        sol = fits[name].solution
+        assert set(sol.multipliers.values()) == {None}
+        assert sol.n_params == len(wf.columns.fitted)
+        assert sol.params == pytest.approx(wf.model.coefficients, rel=1e-6, abs=1e-12)
+    text = "\n".join(qf.report_window(wf, GPROFILES))
+    assert "      sdk-cli  -\n      cli      -" in text
+
+
+def test_cross_validation_leaves_out_each_profile_day():
+    observations = synth_groups(grouped(COEF, lambda g, c: {"sdk-cli": 1.0, "cli": 0.9, "other": 0.8}[g]),
+                                n=500)
+    for o in observations:  # some noise, so that the left-out blocks have residuals
+        o.delta += 0.002 * math.sin(o.start.timestamp())
+    wf = window_fit(observations)
+    blocks: dict = {}
+    for b in wf.train_bins:
+        blocks.setdefault((b.profile, b.start.date()), []).append(b)
+    assert wf.groups.cv["model"].blocks == len(blocks) == 6  # two profiles, three UTC days
+    ssr = 0.0
+    for key, held in blocks.items():
+        rest = [b for b in wf.train_bins if (b.profile, b.start.date()) != key]
+        k = qf.nnls(qf.model_rows(rest, wf.columns.fitted), [b.rise for b in rest])
+        for row, b in zip(qf.model_rows(held, wf.columns.fitted), held):
+            ssr += (b.rise - sum(a * x for a, x in zip(row, k))) ** 2
+    assert wf.groups.cv["model"].ssr == pytest.approx(ssr, rel=1e-6)
+    assert wf.groups.cv["group multiplier"].ssr < wf.groups.cv["model"].ssr
+    # every fit's CV against a cold refit on fresh moments of the other blocks' bins only
+    zcols = wf.groups.zcols
+    for gf in wf.groups.fits:
+        ssr = 0.0
+        for key, held in blocks.items():
+            rest = [b for b in wf.train_bins if (b.profile, b.start.date()) != key]
+            mo = qf.moments(qf.group_rows(rest, zcols), [b.rise for b in rest], len(zcols))
+            sol = gf.design.solve(mo)
+            ssr += sum((b.rise - qf.predict(r, sol.beta)) ** 2
+                       for r, b in zip(qf.group_rows(held, zcols), held))
+        assert wf.groups.cv[gf.design.name].ssr == pytest.approx(ssr, rel=1e-6), gf.design.name
+        if gf.design.name not in ("model", "per-model", "proportional"):
+            assert ssr > 1e-6  # not an in-sample fit in disguise: the noise leaves residuals
+
+
+def test_report_group_sections_and_comparison(tmp_path):
+    observations = synth_groups(grouped(COEF, lambda g, c: {"sdk-cli": 1.0, "cli": 0.9, "other": 0.8}[g]),
+                                n=200)
+    lines = []
+    for o in observations:
+        lines.append(obs(o.profile, (o.start - T0).total_seconds() / 60, (o.end - T0).total_seconds() / 60,
+                         o.delta, groups=o.groups))
+    model, text = fit_of(tmp_path, lines, "--bootstrap", "10")
+    for needle in ["entrypoint groups: sdk-cli", "  fit group multiplier: 7 parameters",
+                   "  fit group x category multiplier: ", "  fit full split: ",
+                   "    multipliers vs other (= 1x)", "      sdk-cli  1.25x [1.25, 1.25] [1.25, 1.25]",
+                   "out of sample: each (profile, UTC day) block", "  lowest CV rmse: ",
+                   "gamma diff", "(profile, UTC day) block bootstrap: 10 resamples, 0 did not converge"]:
+        assert needle in text
+    table = text[text.index("out of sample"):].splitlines()
+    names = [r.strip().split("  ")[0] for r in table[4:10]]
+    assert names == ["model", "per-model", "proportional", "group multiplier", "group x category multiplier",
+                     "full split"]
+    assert table[-1] in ("  lowest CV rmse: group multiplier", "  lowest CV rmse: group x category multiplier",
+                         "  lowest CV rmse: full split")
+    assert set(model["windows"]["seven_day"]["models"]) == {OPUS, SONNET}  # the fitted models
+
+
+def test_multiplier_of_a_group_only_in_zero_coefficient_columns_is_not_identified():
+    # other's SONNET output works against the rise, so its coefficient is fitted as 0; cli has
+    # tokens only there, so no cli multiplier fits better than another
+    cols = {"other": {(OPUS, "output"): 40_000, (SONNET, "output"): 40_000},
+            "cli": {(SONNET, "output"): 40_000}, "sdk-cli": {(OPUS, "output"): 40_000}}
+
+    def rise(groups):
+        g = {k: v.get(OPUS, {}).get("output", 0) / 1e6 for k, v in groups.items()}
+        return 2.0 * (g["other"] + 1.25 * g["sdk-cli"]) - 1.0 * groups["other"][SONNET]["output"] / 1e6
+
+    wf = window_fit(synth_groups(rise, granges=cols))
+    sol = by_name(wf)["group multiplier"].solution
+    assert sol.params[[c for c in wf.columns.fitted].index((SONNET, "output"))] == 0
+    assert sol.multipliers[("cli", "all")] is None
+    assert sol.multipliers[("sdk-cli", "all")] is not None
+    assert sol.n_params == len(wf.columns.fitted) + 1
+
+
+def test_resamples_without_a_sparse_cell_are_counted_and_left_out():
+    # cli has tokens in one observation of each training profile: two training bins
+    rise = grouped(COEF, lambda g, c: {"sdk-cli": 1.0, "cli": 0.9, "other": 0.8}[g])
+    observations = synth_groups(rise, present=lambda p, g, i: g != "cli" or i == 100)
+    n_boot = 60
+    wf = window_fit(observations, n_boot=n_boot)
+    with_cli = [i for i, b in enumerate(wf.train_bins) if b.groups.get("cli")]
+    assert len(with_cli) == 2
+    # replay the resamples: those drawing neither bin (or neither block) have no cli tokens
+    rng = random.Random(0)
+    bin_gone = 0
+    for _ in range(n_boot):
+        drawn = {rng.randrange(len(wf.train_bins)) for _ in wf.train_bins}
+        bin_gone += not drawn & set(with_cli)
+    blocks = list(dict.fromkeys(qf.block_key(b) for b in wf.train_bins))
+    cli_blocks = {blocks.index(qf.block_key(wf.train_bins[i])) for i in with_cli}
+    rng = random.Random(0)
+    block_gone = 0
+    for _ in range(n_boot):
+        drawn = {rng.randrange(len(blocks)) for _ in blocks}
+        block_gone += not drawn & cli_blocks
+    assert bin_gone > 0 and block_gone > 0
+    um = by_name(wf)["group multiplier"]
+    assert sum(b.multipliers[("cli", "all")] is None for b in um.boot) == bin_gone
+    text = "\n".join(qf.report_window(wf, GPROFILES))
+    gm = text[text.index("  fit group multiplier"):text.index("  fit group x category")]
+    assert (f"resamples left out of an interval because the multiplier is not identified in them "
+            f"(bin / block): cli all {bin_gone} / {block_gone}") in gm
+    split = text[text.index("  fit full split"):text.index("out of sample")]
+    cli_lines = [x for x in split.splitlines() if x.startswith("      cli ")]
+    assert cli_lines and all(f"({bin_gone} left out)" in x for x in cli_lines)
+    assert all("; 2 bins (fewer than the 5 cli columns)" in x for x in cli_lines)
+    assert "5 columns have tokens in fewer training bins than their group has columns" in split
+    # the 0 a cli column gets in a resample without its tokens is not one of its draws
+    full = by_name(wf)["full split"]
+    p = full.design.labels.index(f"cli {OPUS} output")
+    assert sum(p in b.absent for b in full.boot) == bin_gone
+
+
+def test_full_split_chooses_columns_by_each_groups_own_share():
+    # cli is small: its HAIKU output is ~8% of cli's cost but ~0.3% of all; its SONNET cache_read
+    # is ~0.08% of cli's cost while SONNET cache_read is ~7% of all
+    cli = {(OPUS, "output"): 8_000, (OPUS, "cache_read"): 400_000, (HAIKU, "output"): 40_000,
+           (SONNET, "cache_read"): 2_000}
+    granges = {"sdk-cli": RANGES, "cli": cli, "other": RANGES}
+    coef = {"sdk-cli": COEF, "other": {k: 0.8 * v for k, v in COEF.items()},
+            "cli": {(OPUS, "output"): 1.5, (OPUS, "cache_read"): 0.03, (HAIKU, "output"): 0.6}}
+
+    def rise(groups):
+        return sum(n / 1e6 * coef[g].get((m, c), 0.0)
+                   for g, t in groups.items() for m, cs in t.items() for c, n in cs.items())
+
+    wf = window_fit(synth_groups(rise, granges=granges))
+
+    def share(col, groups):
+        cost = {g: sum(t[m][c] * qf.category_price(m, c) for b in wf.train_bins for g2, t in b.groups.items()
+                       if g2 == g for m in t for c in CATS if qf.category_price(m, c)) for g in qf.GROUPS}
+        g, m, c = col
+        part = sum(b.groups.get(g, {}).get(m, {}).get(c, 0) for b in wf.train_bins) * qf.category_price(m, c)
+        return part / sum(cost[x] for x in groups)
+
+    haiku, sonnet = ("cli", HAIKU, "output"), ("cli", SONNET, "cache_read")
+    assert share(haiku, ["cli"]) >= 0.005 > share(haiku, qf.GROUPS)
+    assert share(sonnet, ["cli"]) < 0.005
+    assert (SONNET, "cache_read") in wf.columns.fitted and (HAIKU, "output") not in wf.columns.fitted
+    split = wf.groups.split
+    assert ("cli " + HAIKU, "output") in split.fitted
+    assert [col for col, _, _ in split.unfitted if col[0].startswith("cli ")] == [("cli " + SONNET, "cache_read")]
+    assert haiku in wf.groups.zcols
+    full = by_name(wf)["full split"]
+    got = dict(zip(full.design.labels, full.solution.params))
+    assert got[f"cli {HAIKU} output"] == pytest.approx(0.6, rel=1e-6)
+    assert got[f"cli {OPUS} output"] == pytest.approx(1.5, rel=1e-6)
+    assert full.fit.r2 == pytest.approx(1, abs=1e-9)
+
+
+def _lines(observations) -> list[dict]:
+    return [obs(o.profile, (o.start - T0).total_seconds() / 60, (o.end - T0).total_seconds() / 60, o.delta,
+                groups=o.groups) for o in observations]
+
+
+def test_cost_model_holds_the_group_multiplier_fit_for_other_tokens(tmp_path):
+    true = {"sdk-cli": 1.0, "cli": 0.6, "other": 0.8}
+    observations = synth_groups(grouped(COEF, lambda g, c: true[g]), n=200)
+    model, text = fit_of(tmp_path, _lines(observations), "--bootstrap", "10")
+    w = model["windows"]["seven_day"]
+    for (m, c), k in COEF.items():
+        assert w["models"][m][c] == pytest.approx(0.8 * k, rel=1e-6), (m, c)
+    assert w["models"][OPUS]["input"] is None  # not a fitted column
+    f = w["fit"]
+    assert (f["form"], f["entrypoint_group"]) == ("group multiplier", "other")
+    assert f["r2"] == pytest.approx(1, abs=1e-9)
+    assert f["intervals"][OPUS]["output"] == pytest.approx([1.6, 1.6], rel=1e-6)
+    cm = importlib.import_module("cost_model")
+    assert cm.load(tmp_path / "out" / "cost-model.json").models == w["models"]
+    assert ("cost model fit: group multiplier, priced for other-entrypoint tokens (ccc, brenn and any "
+            "other set label)") in text
+    # the digest: the cost model's numbers relative to opus, then the entrypoints relative to other
+    rows = _multipliers(text)
+    assert rows["1x ="][CATS.index("output")] == "1.6"
+    assert rows[SONNET][CATS.index("output")] == "0.40x [0.40, 0.40]"
+    digest = text.split("entrypoint multipliers vs other (= 1x)", 1)[1].split("\nper profile:", 1)[0]
+    assert digest.splitlines()[1:4] == ["  other    1.00x", "  sdk-cli  1.25x [1.25, 1.25]",
+                                        "  cli      0.75x [0.75, 0.75]"]
+    assert digest.splitlines()[0] == (", the same for every model and category [5th, 95th percentile, "
+                                      "(profile, UTC day) block bootstrap]:")
+
+
+def test_cost_model_is_null_where_the_data_has_no_other_tokens(tmp_path):
+    observations = synth_groups(grouped(COEF, lambda g, c: 1.0), n=100, granges={"sdk-cli": RANGES})
+    model, text = fit_of(tmp_path, _lines(observations), "--bootstrap", "0")
+    models = model["windows"]["seven_day"]["models"]
+    assert set(models) == {OPUS, SONNET}
+    assert all(v is None for cs in models.values() for v in cs.values())
+    assert "intervals" not in model["windows"]["seven_day"]["fit"]
+    assert ("  none: no other tokens in the training bins, so nothing prices them; "
+            "the cost model's coefficients are null") in text
+    assert _multipliers(text)[OPUS] == ["-"] * len(CATS)
+
+
+def test_cost_model_with_only_other_tokens_is_the_plain_fit():
+    observations = synth_groups(grouped(COEF, lambda g, c: 1.0), n=200, granges={"other": RANGES})
+    wf = window_fit(observations)
+    assert wf.cost_fit.solution.unanchored == set()
+    assert wf.cost_coefficients() == pytest.approx(wf.model.coefficients, rel=1e-7, abs=1e-12)
+
+
+def test_cost_model_without_sdk_cli_prices_other_apart_from_cli(tmp_path):
+    # the going-forward regime: cli and other, no sdk-cli; cli costs 1.5 times other
+    observations = synth_groups(grouped(COEF, lambda g, c: {"cli": 1.5, "other": 1.0}[g]), n=200,
+                                granges={"cli": GRANGES["cli"], "other": RANGES})
+    model, text = fit_of(tmp_path, _lines(observations), "--bootstrap", "10")
+    w = model["windows"]["seven_day"]
+    for (m, c), k in COEF.items():
+        assert w["models"][m][c] == pytest.approx(k, rel=1e-6), (m, c)  # not pooled with cli
+    digest = text.split("entrypoint multipliers vs other (= 1x)", 1)[1].split("\nper profile:", 1)[0]
+    assert digest.splitlines()[1:4] == ["  other    1.00x", "  sdk-cli  -", "  cli      1.50x [1.50, 1.50]"]
+
+
+def test_interval_counts_inf_at_the_top():
+    assert qf.interval([float(i) for i in range(19)] + [math.inf]) == (pytest.approx(0.95), math.inf)
+    assert qf.interval([float(i) for i in range(99)] + [math.inf])[1] == pytest.approx(94.05)
+    assert qf.interval([math.inf] * 5) == (math.inf, math.inf)
+
+
+def test_a_zero_other_price_is_an_unbounded_multiplier_not_a_failure(tmp_path):
+    # other's 5-minute writes cost nothing; sdk-cli's and cli's cost what COEF says: relative to
+    # other their multipliers are unbounded, a point the other-anchored solve cannot reach
+    mult = lambda g, c: 0.0 if (g, c) == ("other", "cache_write_5m") else 1.0  # noqa: E731
+    observations = synth_groups(grouped(COEF, mult), n=600)
+    n_boot = 12
+    wf = window_fit(observations, n_boot=n_boot)
+    cat = by_name(wf)["group x category multiplier"]
+    sol = cat.solution
+    assert sol.diverged == {"cache_write_5m"}
+    assert sol.multipliers[("sdk-cli", "cache_write_5m")] == math.inf
+    assert sol.multipliers[("cli", "cache_write_5m")] == math.inf
+    assert sol.multipliers[("sdk-cli", "output")] == pytest.approx(1.0, rel=1e-6)
+    assert sol.params[cat.design.cols.index((OPUS, "cache_write_5m"))] == 0
+    assert cat.fit.r2 == pytest.approx(1, abs=1e-9)  # the same predictions as the boundary point
+    assert cat.boot_failed == cat.block_boot_failed == 0 and wf.groups.cv[cat.design.name].failed == 0
+    assert sum("cache_write_5m" in b.diverged for b in cat.boot) == n_boot
+    assert sum("cache_write_5m" in b.diverged for b in cat.block_boot) == n_boot
+    text = "\n".join(qf.report_window(wf, GPROFILES))
+    block = text[text.index("  fit group x category"):text.index("  fit full split")]
+    assert "inf [inf, inf] [inf, inf]" in block
+    assert (f"other price for cache_write_5m -> 0, so the multipliers there are unbounded (inf, counted at +inf "
+            f"in the intervals), in the fit on all bins and {n_boot} bin / {n_boot} block resamples") in block
+
+
+def test_no_sdk_cli_and_a_zero_other_price_is_diverged_not_unanchored(tmp_path):
+    # the going-forward regime (cli and other, no sdk-cli) where other's price is truly 0: the
+    # sdk-cli anchor has no tokens and must not settle vacuously as "no other tokens"
+    observations = synth_groups(grouped(COEF, lambda g, c: {"cli": 1.0, "other": 0.0}[g]), n=200,
+                                granges={"cli": GRANGES["cli"], "other": RANGES})
+    n_boot = 8
+    wf = window_fit(observations, n_boot=n_boot)
+    for name in ("group multiplier", "group x category multiplier"):
+        gf = by_name(wf)[name]
+        sol = gf.solution
+        assert sol.unanchored == set(), name
+        assert sol.diverged == set(gf.design.keys), name
+        assert all(sol.multipliers[("cli", key)] == math.inf for key in gf.design.keys), name
+        assert all(sol.multipliers[("sdk-cli", key)] is None for key in gf.design.keys), name
+        assert gf.fit.r2 == pytest.approx(1, abs=1e-9)
+        assert gf.boot_failed == gf.block_boot_failed == 0
+        assert all(b.diverged == set(gf.design.keys) and not b.unanchored for b in gf.boot + gf.block_boot)
+    assert wf.cost_coefficients() == [0.0] * len(wf.columns.fitted)  # other costs nothing, not null
+    text = "\n".join(qf.report_window(wf, GPROFILES))
+    digest = text.split("entrypoint multipliers vs other (= 1x)", 1)[1].split("\nper profile:", 1)[0]
+    assert "  the other price fits at 0 (other tokens look free)" in digest
+    assert "  cli      inf [inf, inf]" in digest and "none: no other tokens" not in text
+
+
+def test_forced_fallback_without_sdk_cli_uses_the_cli_anchor(monkeypatch):
+    # cli at 1.5 times other, no sdk-cli; make the other-anchored solve fail: the sdk-cli anchor
+    # (no tokens) must be passed over and the cli anchor's solution converted back
+    observations = synth_groups(grouped(COEF, lambda g, c: {"cli": 1.5, "other": 1.0}[g]), n=200,
+                                granges={"cli": GRANGES["cli"], "other": RANGES})
+    real = qf.ScaledDesign._solve
+
+    def fail_at_other(self, mo, start=None):
+        if self.anchor == "other":
+            raise qf.NotConverged("forced")
+        return real(self, mo, start)
+
+    monkeypatch.setattr(qf.ScaledDesign, "_solve", fail_at_other)
+    wf = window_fit(observations)
+    for name in ("group multiplier", "group x category multiplier"):
+        sol = by_name(wf)[name].solution
+        assert sol.unanchored == set() and sol.diverged == set(), name
+        assert {k: v for k, v in sol.multipliers.items() if k[0] == "cli"} == pytest.approx(
+            {("cli", key): 1.5 for key in by_name(wf)[name].design.keys}, rel=1e-6)
+    assert dict(zip(wf.columns.fitted, wf.cost_coefficients())) == pytest.approx(
+        {col: COEF.get(col, 0.0) for col in wf.columns.fitted}, rel=1e-6, abs=1e-12)
