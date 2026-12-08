@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-07
+
 - **New: the quota fit tests whether the Claude Code entrypoint changes
   quota cost.** `scripts/quota_dataset.py` splits each observation's
   tokens into entrypoint groups — `cli`, `sdk-cli` and `other` (any other
