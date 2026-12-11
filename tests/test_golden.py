@@ -2339,9 +2339,10 @@ def test_commentator_cannot_reach_the_code(builds):
 
 
 def test_site_remover_frontmatter_pins(builds):
-    """The remover reads code and judges what a comment means: pinned like the sketcher."""
+    """The remover deletes `TODO(<slug>)` tokens from comments already ruled
+    `delete` and changes no behaviour: Sonnet is enough for that."""
     remover = builds[TRIAGE_STEM].by_id["site-remover"].frontmatter
-    assert remover["model"] == "claude-fable-5-2[1M]"
+    assert remover["model"] == "claude-sonnet-5-5"
     assert remover["codex_model"] == "gpt-6-sol"
 
 

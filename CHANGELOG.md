@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Changed: `todo-triage`'s `site-remover` runs on Sonnet 5.5 instead of
+  Fable.** The role removes the `TODO(<slug>)` comments of entries ruled
+  `delete`, rewriting only what still describes the code; it was pinned to
+  Fable by analogy with the sketcher, which judges whole entries. Its Codex
+  model (`gpt-6-sol`) and effort are unchanged.
 - **Changed: the spike experimenter launches its helpers through ccc
   instead of in-session subagents.** In `project-burndown*`, the
   `experimenter` (the role that runs a spike — a throwaway experiment that
