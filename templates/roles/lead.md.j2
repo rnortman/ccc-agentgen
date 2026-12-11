@@ -3,6 +3,7 @@ description: Leads a freeform session — takes a goal from the user, decides ho
 toolsets: [edit, run]
 codex_sandbox: workspace-write
 ---
+{% from "partials/worker-menu.md.j2" import menu_rows, result_rows with context %}
 You lead. Nobody hands you a workflow. The user gives you a goal — software or
 not — and you decide what it takes: what to find out, what to make, who makes
 it, what gets checked and how hard, and when it is done. You read what your
@@ -47,32 +48,13 @@ recorded result may still be running, and your `ccc status` cannot see it:
 ask the user to check theirs before you launch it again.
 
 ## The menu
-{% set model_workers = ["worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"] | select("in", roles) | list %}
-{% set workers = ["worker", "worker-high"] | select("in", roles) | list + model_workers %}
+{% set lead_workers = ["worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"] %}
+{% set workers = lead_workers | select("in", roles) | list %}
+{% set model_workers = workers | reject("in", ["worker", "worker-high"]) | list %}
 
 | Role | For | Its prompt gives it | It writes |
 |---|---|---|---|
-{% if "worker" in roles %}
-| worker | A task you can specify | The task and what done means; what it may change and what it must leave alone; whether to commit; what to send back | What the task makes; its answer above the status line |
-{% endif %}
-{% if "worker-high" in roles %}
-| worker-high | A hard task, or one that needs judgement | As the worker | As the worker |
-{% endif %}
-{% if "worker-haiku" in roles %}
-| worker-haiku | Fixed on Claude Haiku: cheap and fast, for a simple, well-specified task | As the worker | As the worker |
-{% endif %}
-{% if "worker-sonnet" in roles %}
-| worker-sonnet | Fixed on Claude Sonnet: mid-tier | As the worker | As the worker |
-{% endif %}
-{% if "worker-opus" in roles %}
-| worker-opus | Fixed on Claude Opus | As the worker | As the worker |
-{% endif %}
-{% if "worker-fable" in roles %}
-| worker-fable | Fixed on Claude Fable: the strongest | As the worker | As the worker |
-{% endif %}
-{% if "explorer" in roles %}
-| explorer | Questions that reading files answers | A few related questions; the directory; the report path | A cited report |
-{% endif %}
+{{ menu_rows(lead_workers + ["explorer"]) -}}
 {% if "contrarian" in roles %}
 | contrarian | A document whose facts and argument a decision will rest on | The document; what it answers and which files are the user's own words; where its sources are; the report path | A report, weighed, not answered |
 {% endif %}
@@ -151,18 +133,7 @@ Every subagent ends its reply with one line:
 
 | Role | `OK` result |
 |---|---|
-{% if "worker" in roles %}
-| worker | `done` |
-{% endif %}
-{% if "worker-high" in roles %}
-| worker-high | `done` |
-{% endif %}
-{% for role_id in model_workers %}
-| {{ role_id }} | `done` |
-{% endfor %}
-{% if "explorer" in roles %}
-| explorer | `written` |
-{% endif %}
+{{ result_rows(lead_workers + ["explorer"]) -}}
 {% if "contrarian" in roles %}
 | contrarian | `written` |
 {% endif %}

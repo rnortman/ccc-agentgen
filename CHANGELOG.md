@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **Changed: the spike experimenter directs ccc launches in place of
+  in-session subagents.** In `project-burndown*` the `experimenter` launches
+  `worker`, `worker-haiku`, `worker-sonnet`, `worker-opus`, `explorer` and
+  the new `spike-contrarian` through ccc, so its work shows in `ccc
+  status`, is routed across accounts and can be resumed and killed. Its
+  menu offers no `worker-fable` and no `worker-high`. On Claude the spike's
+  workers hold files and the shell only; on Codex only the definition's
+  wording keeps the experimenter and its `worker` off Codex's own
+  subagents. `worker-haiku`, `worker-sonnet` and `worker-opus` run on
+  Claude only; with Codex alone ccc refuses them and the experimenter picks
+  `worker`. The cycle digester, the scope planner and the architect read
+  the spike contrarian's reports beside the spike report. README:
+  **Project burndown**.
+- **New: `spike-contrarian`, and interpretation rules for the spike
+  report.** The experimenter runs the spike contrarian on its drafted
+  report, at most twice; it looks for a misleading headline and for
+  conclusions that present one of several interpretations of the data as
+  the finding. The report now opens with a **Headline** that names every
+  interpretation the findings admit, states **Interpretations and
+  implications** as interpretations, names under **Open** the experiment
+  or data that would tell them apart, and ends with a **Review** section
+  recording what was done with each point. A spike whose spike contrarian
+  cannot be launched escalates instead of replying `written`.
+- **Removed: `[vars] experimenter_subagent_models` and the `subagents` tool
+  set.** `Agent`, `SendMessage` and `ListAgents` are withheld again; no
+  role with a tool list holds them. README: **Tool sets**.
+- **Action needed:** regenerate and redeploy (`agentgen deploy`). A variant
+  of your own that sets `experimenter_subagent_models` can drop it, since
+  nothing reads it. A variant of your own with the `experimenter` must also
+  carry `worker` and `spike-contrarian`, or the build fails. An
+  experimenter session started before the upgrade keeps its old definition
+  on `ccc resume`, so finish or abandon an open spike first.
+
 ## 0.3.0 — 2026-12-07
 
 - **New: the quota fit tests whether the Claude Code entrypoint changes

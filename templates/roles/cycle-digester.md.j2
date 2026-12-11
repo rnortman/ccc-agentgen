@@ -111,7 +111,8 @@ cycle;{% endif %} and the target state path.
    and has no squash to read; every `dispositions-triage-*.md`; the user's `notes-*` files;
 5. for a `handed-back` build: the hand-back, and the cycle dir's
    explorations by name only — no design was written;
-6. for a spike: `spike-report.md`;
+6. for a spike: `spike-report.md`, and each `spike-contrarian-<N>.md` its
+   **Review** section names;
 7. for an architecture round: the architecture document — its
    `Supersedes:` line, **Resolutions** and **Open questions** — then the
    review notes, the dispositions, the verdicts and the user's notes at its
@@ -217,7 +218,10 @@ next pick orients on in five minutes. Sections, fixed:
    the rulings made in the user's name, written as the proxy's{% if up %} — and each stop the user proxy answered, by path{% endif %},
    tracker entries filed, the user's answers at gates (by their notes
    paths), the open-list lines dropped and the record each cites, and for
-   a spike its answer in one sentence. For a `written` spike or a
+   a spike its answer in one sentence, each spike contrarian's report by
+   path, and one line per point the report's **Review** records as
+   rejected or left: the point, quoted from the contrarian's report, and
+   what the report did with it. For a `written` spike or a
    `stopped` cycle: that nothing shipped, and what its request asked, by
    the request's path. For a `handed-back` build: that nothing shipped,
    the request's path, the cycle dir, and the hand-back's path. For an

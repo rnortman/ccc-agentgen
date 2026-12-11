@@ -8,6 +8,7 @@ from the moment it exists, in both the full and the pruned shape.
 
 from __future__ import annotations
 
+import itertools
 import re
 from pathlib import Path
 
@@ -52,7 +53,6 @@ ALL_VARS = {
     "cycle_target_lines": 4000,
     "user_proxy_stops_per_cycle": 3,
     "user_proxy_answers_per_stop": 2,
-    "experimenter_subagent_models": {"claude": {"default": "Opus", "mechanical": "Sonnet"}},
 }
 
 # Roles the lite shape drops, exercising the `{% if "<id>" in roles %}` pruning
@@ -266,6 +266,7 @@ PROVENANCE_READERS = {
     "experimenter",
     "sketcher",
     "contrarian",
+    "spike-contrarian",
     "scope-reviewer",
     "architect",
     "architecture-reviewer",
@@ -544,50 +545,48 @@ def test_experimenter_stops_what_it_started():
         claude_launch = "Start it as a background task (`run_in_background: true`), never with `&`, `nohup` or `setsid`"
         assert (claude_launch in launch) == (harness == "claude"), harness
         assert "(**Exploring**)" not in flat, harness
-        step = flat[flat.index("6. **Leave every repository as found.**") :]
-        assert "First stop every process the spike started that is still running" in step, harness
+        assert "A `ccc` launch is not a process of this section" in launch, harness
+        step = flat[flat.index("8. **Leave every repository as found.**") :]
+        assert "Then stop every process the spike started that is still running" in step, harness
         assert "each detached one with the tool that started it" in step, harness
         assert "record in the log what was stopped" in step, harness
         assert ("each background task with TaskStop," in step) == (harness == "claude"), harness
 
 
-ALL_VARS_WITHOUT_SUBAGENT_MODELS = {k: v for k, v in ALL_VARS.items() if k != "experimenter_subagent_models"}
+EXPERIMENTER_OPTIONAL = ("worker-haiku", "worker-sonnet", "worker-opus", "explorer")
+MENU_ROW_RE = re.compile(r"^\| ([a-z][a-z0-9-]*) \|", re.MULTILINE)
 
 
 @pytest.mark.parametrize(
-    ("vars", "hint"),
+    "present",
     [
-        (ALL_VARS, "Give a subagent Opus; Sonnet only for a simple, mechanical change."),
-        ({**ALL_VARS, "experimenter_subagent_models": {}}, None),
-        ({**ALL_VARS, "experimenter_subagent_models": {"claude": {"default": "Opus"}}}, "Give a subagent Opus."),
-        (ALL_VARS_WITHOUT_SUBAGENT_MODELS, None),
+        frozenset(subset)
+        for n in range(len(EXPERIMENTER_OPTIONAL) + 1)
+        for subset in itertools.combinations(EXPERIMENTER_OPTIONAL, n)
     ],
-    ids=["both", "empty", "default-only", "absent"],
+    ids=lambda present: "+".join(sorted(present)) or "none",
 )
-def test_experimenter_subagent_model_hint(vars, hint):
-    (role,) = render(["experimenter"], base_vars=vars)
+def test_experimenter_menu_names_only_the_roles_present(present):
+    """The required `worker` and `spike-contrarian` plus any subset of the
+    optional roles: both tables list exactly those, and the body names no
+    optional role the variant lacks."""
+    ids = ["experimenter", "worker", "spike-contrarian", *sorted(present)]
+    role = next(role for role in render(ids) if role.id == "experimenter")
+    expected = {"worker", "spike-contrarian"} | present
     for harness in role.harnesses:
-        flat = " ".join(role.body_for(harness).split())
-        section = flat[flat.index("## Subagents") : flat.index("## Processes you start")]
-        assert "your harness's own subagents do its work" in section, harness
-        assert section.rstrip().endswith("the rest is removed."), harness
-        if hint is not None and harness == "claude":
-            assert hint in section, harness
-            assert section.count("Give a subagent") == 1, harness
-            assert f"rediscover it. {hint} **The brief**" in section, harness
-        else:
-            assert "Give a subagent" not in section, harness
-            assert "rediscover it. **The brief**" in section, harness
-
-
-@pytest.mark.parametrize(
-    "table",
-    [{}, {"mechanical": "Sonnet"}, {"defualt": "Opus"}],
-    ids=["empty", "mechanical-only", "misspelled-default"],
-)
-def test_experimenter_subagent_model_table_without_default_fails(table):
-    with pytest.raises(AgentGenError, match="default"):
-        render(["experimenter"], experimenter_subagent_models={"claude": table})
+        body = role.body_for(harness)
+        where = f"{sorted(present)}/{harness}"
+        menu = body[body.index("## The menu") : body.index("## Subagents")]
+        tables = menu.split("`OK` with one of these results")
+        assert len(tables) == 2, where
+        for table in tables:
+            assert set(MENU_ROW_RE.findall(table)) == expected, where
+        assert spawn_references(body) == {"worker", "spike-contrarian"}, where
+        for absent in set(EXPERIMENTER_OPTIONAL) - present:
+            assert f"`{absent}`" not in body, f"{where}: {absent}"
+            assert f"| {absent} |" not in body, f"{where}: {absent}"
+        if "explorer" not in present:
+            assert re.search(r"\bexplorers?\b", body) is None, where
 
 
 def test_no_role_body_names_the_glob_tool(full):

@@ -220,11 +220,12 @@ def test_resolve_rejects_an_unknown_set(root):
 
 
 @pytest.mark.parametrize("tool", ["Agent", "SendMessage", "ListAgents"])
-def test_shipped_catalogue_grants_the_agent_tools_through_subagents(tool):
+def test_shipped_catalogue_withholds_the_agent_tools(tool):
     catalogue = load_catalogue(TEMPLATES)
     assert catalogue is not None
-    assert catalogue.granting_set(tool) == "subagents"
-    assert tool not in catalogue.withheld
+    assert catalogue.granting_set(tool) is None
+    assert tool in catalogue.withheld
+    assert "subagents" not in {s.name for s in catalogue.sets}
 
 
 @pytest.mark.parametrize("value", ["run", [3], [""], {"run": True}])

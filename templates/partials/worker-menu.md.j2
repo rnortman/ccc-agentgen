@@ -1,0 +1,27 @@
+{#- Menu and result-table rows for the worker roles and the explorer. `ids`
+    is the list of role ids the calling role offers; each row renders only
+    when its id is in that list and in `roles`, in the order of `menu`. Each
+    entry of `menu`: id, For, Its prompt gives it, It writes, `OK` result. -#}
+{% set menu = [
+  ["worker", "A task you can specify", "The task and what done means; what it may change and what it must leave alone; whether to commit; what to send back", "What the task makes; its answer above the status line", "`done`"],
+  ["worker-high", "A hard task, or one that needs judgement", "As the worker", "As the worker", "`done`"],
+  ["worker-haiku", "Fixed on Claude Haiku: cheap and fast, for a simple, well-specified task", "As the worker", "As the worker", "`done`"],
+  ["worker-sonnet", "Fixed on Claude Sonnet: mid-tier", "As the worker", "As the worker", "`done`"],
+  ["worker-opus", "Fixed on Claude Opus", "As the worker", "As the worker", "`done`"],
+  ["worker-fable", "Fixed on Claude Fable: the strongest", "As the worker", "As the worker", "`done`"],
+  ["explorer", "Questions that reading files answers", "A few related questions; the directory; the report path", "A cited report", "`written`"],
+] %}
+{% macro menu_rows(ids) -%}
+{% for role_id, used_for, gives, writes, result in menu %}
+{% if role_id in ids and role_id in roles %}
+| {{ role_id }} | {{ used_for }} | {{ gives }} | {{ writes }} |
+{% endif %}
+{% endfor %}
+{% endmacro %}
+{% macro result_rows(ids) -%}
+{% for role_id, used_for, gives, writes, result in menu %}
+{% if role_id in ids and role_id in roles %}
+| {{ role_id }} | {{ result }} |
+{% endif %}
+{% endfor %}
+{% endmacro %}

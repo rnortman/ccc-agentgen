@@ -21,6 +21,7 @@ from agentgen.deploy import deploy
 from agentgen.emit import MARKER_NAME, read_build
 from agentgen.model import HARNESS_KEYS, Variant, load_variant
 from agentgen.render import make_environment
+from agentgen.toolsets import load_catalogue
 from conftest import (
     DEFAULT_CHECK,
     DEFAULTS_RULE,
@@ -418,6 +419,8 @@ PROJECT_WORDING = {
 PROJECT_ROLES = {
     "project-orchestrator", "scope-planner", "architect", "architecture-reviewer", "cycle-digester",
     "experimenter", "publisher",
+    # The spike experimenter's menu.
+    "worker", "worker-haiku", "worker-sonnet", "worker-opus", "spike-contrarian",
 }
 # Per project stem, the roles it adds on top of its chain: `-auto` reviews
 # every pick before it runs, where the plain variant's user reads it at the
@@ -533,6 +536,7 @@ RESULTS = {
     "commentator": {"written"},
     "sketcher": {"written"},
     "contrarian": {"written"},
+    "spike-contrarian": {"written"},
     "triage-forester": {"ruled", "selected", "nothing"},
     "scope-planner": {"build", "spike", "architecture", "done"},
     "cycle-digester": {"written"},
@@ -565,6 +569,8 @@ GRAMMAR_WORDS = {
     "stack",
 }
 BACKTICKED_TOKEN_RE = re.compile(r"`([a-z][a-z-]*)`")
+# The first-column role id of a markdown table row.
+TABLE_ROLE_RE = re.compile(r"^\| ([a-z][a-z-]*) \|", re.MULTILINE)
 
 
 class Build:
@@ -1683,10 +1689,10 @@ def test_every_role_speaks_the_one_reply_grammar(built: Build):
     """One grammar line per body; the scripting goal erodes one role at a time.
 
     The orchestrator carries two: its subagents' in `## Replies`, its own in
-    `## Reply`.
+    `## Reply`. So does the experimenter: its launches' in `## The menu`.
     """
     for role in built.roles:
-        expected = 2 if role.id == "orchestrator" else 1
+        expected = 2 if role.id in ("orchestrator", "experimenter") else 1
         for filename, body in built.bodies(role.id):
             lines = GRAMMAR_LINE_RE.findall(body)
             assert len(lines) == expected, f"{filename}: {len(lines)} grammar lines"
@@ -1940,28 +1946,35 @@ def test_experimenter_holds_the_run_set(builds):
     assert seen
 
 
-def test_only_the_experimenter_names_the_agent_tools(builds):
-    """Of the roles with a tool list, only the experimenter names the in-session
-    subagent tools; an unrestricted role holds them without naming any.
+def test_no_role_names_the_agent_tools(builds):
+    """No role with a tool list holds the in-session subagent tools; an
+    unrestricted role holds them without naming any.
     """
     agent_tools = {"Agent", "SendMessage", "ListAgents"}
     seen = 0
     for where, front in _claude_roles(builds):
         if "tools" not in front:
             continue
-        holds = agent_tools & set(front["tools"])
-        if where.endswith("/experimenter"):
-            seen += 1
-            assert holds == agent_tools, where
-        else:
-            assert holds == set(), where
+        seen += 1
+        assert agent_tools & set(front["tools"]) == set(), where
     assert seen
 
 
-EXPERIMENTER_CLAUDE_HINT = "Give a subagent Opus; Sonnet only for a simple, mechanical change."
+SPIKE_WORKERS = ("worker", "worker-haiku", "worker-sonnet", "worker-opus")
+SPIKE_MENU = set(SPIKE_WORKERS) | {"explorer", "spike-contrarian"}
 
 
-def test_experimenter_directs_its_own_subagents(builds):
+def _assert_menu_and_results(menu: str, results: str, expected: set[str], where: str) -> None:
+    """The menu table and the result table each list exactly `expected`, and
+    each result row's backticked tokens are that role's `RESULTS`."""
+    assert set(TABLE_ROLE_RE.findall(menu)) == expected, where
+    assert set(TABLE_ROLE_RE.findall(results)) == expected, where
+    for role_id in expected:
+        row = next(line for line in results.splitlines() if line.startswith(f"| {role_id} |"))
+        assert set(BACKTICKED_TOKEN_RE.findall(row)) == RESULTS[role_id], f"{where}: {role_id}"
+
+
+def test_experimenter_directs_ccc_launches(builds):
     seen = 0
     for build in builds.values():
         if "experimenter" not in build.by_id:
@@ -1972,11 +1985,33 @@ def test_experimenter_directs_its_own_subagents(builds):
             body = role.body_for(harness)
             flat = " ".join(body.split())
             where = f"{build.stem}/experimenter/{harness}"
+            assert SPAWNING_PARTIAL_SENTINEL in body, where
+            assert spawn_references(body) == {"spike-contrarian", "worker"}, where
+            assert "worker-fable" not in body, where
+            assert "worker-high" not in body, where
+            assert "your harness's own subagents do its work" not in flat, where
+            menu_raw = _raw_section(body, "## The menu")
+            menu_tables = menu_raw.split("`OK` with one of these results")
+            assert len(menu_tables) == 2, where
+            _assert_menu_and_results(menu_tables[0], menu_tables[1], SPIKE_MENU, where)
+            assert "`ccc run <type> --cwd <repository path> --prompt-file <file>`" in flat, where
             assert "\n## Subagents\n" in body, where
+            section = flat[flat.index("## Subagents") : flat.index("## Spawning subagents through ccc")]
+            assert "the subagents you launch from **The menu** do its work" in section, where
+            assert "**Spawn only through ccc.** Every subagent of this spike is a `ccc run`" in section, where
+            assert ("You do not hold one." in section) == (harness == "claude"), where
+            assert ("this rule is the only thing that keeps you off it" in section) == (harness == "codex"), where
+            assert "to launch any subagent of its own through `ccc` only" in section, where
+            assert "**Launches in the log.**" in section, where
+            assert "before issuing another launch of the same type, read `ccc status` and add the new invocation's id" in section, where
+            assert "A sandbox denial or a change needed outside the scope is then your escalation" in section, where
+            assert "any other `ESCALATE` takes the failure route as an unrecovered launch" in section, where
+            assert "`ccc resume <session-id> --prompt-file <file>`" in section, where
+            assert "A subagent sees none of this definition and holds the tools **The menu** says" in section, where
+            assert "may hold tools you do not" not in flat, where
+            assert ("may overlap" in section) == (harness == "claude"), where
+            assert ("One launch at a time" in section) == (harness == "codex"), where
             assert "\n\n**The brief** is everything a subagent knows" in body, where
-            section = flat[flat.index("## Subagents") : flat.index("## Processes you start")]
-            assert "your harness's own subagents do its work" in section, where
-            assert "A subagent sees none of this definition and may hold tools you do not" in section, where
             for phrase in (
                 "Every rule here binds what it does, and holding it to them is yours",
                 "nothing it does acts outside the scope's repositories, the cycle dir and the scratch dir, "
@@ -1989,7 +2024,7 @@ def test_experimenter_directs_its_own_subagents(builds):
                 "No file contents, no raw command output",
                 "it writes to a file in the scratch dir and names the path",
                 "It is never in the cycle dir or a repository",
-                "the git steps of 1, 2 and 6",
+                "the git steps of 1, 2 and 8",
                 "a process that must outlive one piece of work",
                 "a process it starts is stopped before it returns",
                 "Never open in full a file a subagent wrote",
@@ -2005,15 +2040,26 @@ def test_experimenter_directs_its_own_subagents(builds):
             assert section.index("your context is what carries it") < section.index(
                 "A subagent sees none of this definition"
             ), where
-            assert "in a repository or the cycle dir, and holding" not in flat, where
-            assert SPAWNING_PARTIAL_SENTINEL not in body, where
-            assert spawn_references(body) == set(), where
+            route = flat[flat.index("Your failure route, for an unrecovered launch") : flat.index("## Processes you start")]
+            assert "**A session still alive**" in route, where
+            assert "the exception document names the session, its state and what `ccc` printed" in route, where
+            assert "the spike has no evidence to report, `ESCALATE`" in route, where
+            assert "**An unrecovered `spike-contrarian` launch.**" in route, where
+            assert "a report nobody reviewed is never replied `written`" in route, where
+            escalation = flat[flat.index("## Escalation") : flat.index("## Reply")]
+            for reason in (
+                "the question needs the user's decision before any experiment makes sense",
+                "a branch name the spike needs is already taken",
+                "a launch's session is still alive",
+                "no launch could do the work, so the spike has no evidence to report",
+                "the spike contrarian's launch went unrecovered",
+                "a sandbox denial or a change needed outside the scope, met by you or by a subagent",
+            ):
+                assert reason in escalation, f"{where}: {reason}"
+            assert "A spike whose experiments ran and answered its question badly, or not at all" in escalation, where
             assert "## Exploring" not in body, where
             assert "exploration naming" not in flat, where
-            if harness == "claude":
-                assert EXPERIMENTER_CLAUDE_HINT in flat, where
-            else:
-                assert "Give a subagent" not in flat, where
+            assert "Give a subagent" not in flat, where
     assert seen
 
 
@@ -2027,20 +2073,166 @@ def test_experimenter_steps_point_at_subagents(builds):
             seen += 1
             flat = " ".join(role.body_for(harness).split())
             where = f"{build.stem}/experimenter/{harness}"
-            cycle_dir = flat[flat.index("## What the cycle dir may hold") : flat.index("## Subagents")]
+            cycle_dir = flat[flat.index("## What the cycle dir may hold") : flat.index("## The menu")]
             assert "Output you have not read is never written here" in cycle_dir, where
             step1 = flat[flat.index("1. **Check the trees.**") : flat.index("2. **Decide whether code is needed.**")]
-            assert "through a subagent once it is more than a file or two (**Subagents**)" in step1, where
+            assert "through an explorer or a worker once it is more than a file or two (**Subagents**)" in step1, where
             step3 = flat[flat.index("3. **Commit freely**") : flat.index("4. **A hook that rejects a commit.**")]
-            assert "on the branch you created (**Subagents**)" in step3, where
-            step6 = flat[flat.index("6. **Leave every repository as found.**") : flat.index("## The log")]
-            assert "remove the scratch dir (**Subagents**)" in step6, where
+            assert "A worker builds it, on the branch you created (**Subagents**)" in step3, where
+            assert "6. **Draft the report** at the target path" in flat, where
+            assert "7. **Review.**" in flat, where
+            step8 = flat[flat.index("8. **Leave every repository as found.**") : flat.index("## The log")]
+            assert "First, no launch of yours is outstanding" in step8, where
+            assert "A `ccc run` or `ccc resume` still running in your shell tool is waited for and its reply routed" in step8, where
+            assert step8.index("waited for") < step8.index("otherwise `ESCALATE`"), where
+            assert "each detached process a worker's return named with the tool and name it gave" in step8, where
+            assert "the report is final, and you reply, only once none is running and the scratch dir is removed" in step8, where
+            assert "the scratch dir is removed (**Subagents**)" in step8, where
             assert (
-                "never write outside the repositories of the scope, the cycle dir and the scratch dir" in step6
+                "never write outside the repositories of the scope, the cycle dir and the scratch dir" in step8
             ), where
             log = flat[flat.index("## The log") : flat.index("## The report")]
             assert "A run a subagent made is logged by you" in log, where
             assert "because the full output is not kept" in log, where
+            assert "`review <N> launched`, with its session id, and `review <N> weighed`" in log, where
+            assert "`report drafted`" in log, where
+    assert seen
+
+
+SPIKE_REPORT_SECTIONS = (
+    "Headline", "Question", "Method", "What was built", "Findings",
+    "Interpretations and implications", "Open", "Review",
+)
+
+
+def test_experimenter_report_states_the_interpretation_rules(builds):
+    seen = 0
+    for build in builds.values():
+        if "experimenter" not in build.by_id:
+            continue
+        role = build.by_id["experimenter"]
+        for harness in role.harnesses:
+            seen += 1
+            flat = " ".join(role.body_for(harness).split())
+            where = f"{build.stem}/experimenter/{harness}"
+            report = flat[flat.index("## The report") : flat.index("## Escalation")]
+            positions = [report.index(f"{n}. **{name}** —") for n, name in enumerate(SPIKE_REPORT_SECTIONS, 1)]
+            assert positions == sorted(positions), where
+            assert "**Implications** —" not in report, where
+            assert "the headline says so and names each; it never states one of them as the result" in report, where
+            assert "none is presented as established" in report, where
+            assert "the experiment or data that would tell its interpretations apart" in report, where
+            assert "Or the statement that no such experiment is possible, and why" in report, where
+            assert "each `spike-contrarian-<N>.md` by path" in report, where
+    assert seen
+
+
+def test_experimenter_review_step(builds):
+    seen = 0
+    for build in builds.values():
+        if "experimenter" not in build.by_id:
+            continue
+        role = build.by_id["experimenter"]
+        for harness in role.harnesses:
+            seen += 1
+            flat = " ".join(role.body_for(harness).split())
+            where = f"{build.stem}/experimenter/{harness}"
+            step = flat[flat.index("7. **Review.**") : flat.index("8. **Leave every repository as found.**")]
+            for phrase in (
+                "`ccc run spike-contrarian --prompt-file <file>`",
+                "`<cycle dir>/spike-contrarian-<N>.md`",
+                "(a) **Run the experiment that tells them apart**",
+                "(b) **Reframe.**",
+                "(c) **Reject it**, and only with evidence that excludes it",
+                "**At most two reviews per spike.**",
+                "the scope planner's words, an agent's",
+                "marked as the user's words",
+            ):
+                assert phrase in step, f"{where}: {phrase}"
+    assert seen
+
+
+def test_spike_contrarian_lens(builds):
+    seen = 0
+    for stem in PROJECT_EMBEDS:
+        role = builds[stem].by_id["spike-contrarian"]
+        for harness in role.harnesses:
+            seen += 1
+            body = role.body_for(harness)
+            flat = " ".join(body.split())
+            where = f"{stem}/spike-contrarian/{harness}"
+            for phrase in (
+                "8. **The headline.**",
+                "9. **Each conclusion**",
+                "10. **Resolving experiments.**",
+                "- **Headline** —",
+                "- **Overstated conclusions** —",
+                "- **Resolving experiments** —",
+                "- **What the report got wrong** —",
+                "- **What the report omitted** —",
+                "- **Not checked** —",
+                "no checkout, no branch, no commit, no build",
+                "`<redacted>`",
+                "never run it",
+                "Nobody responds to this report; it is weighed.",
+            ):
+                assert phrase in flat, f"{where}: {phrase}"
+            for absent in (
+                "**Case for**",
+                "triage sketch",
+                "run it if it is a minute's work",
+                "re-run it when that is cheap",
+                "is a weak argument",
+            ):
+                assert absent not in flat, f"{where}: {absent}"
+            assert spawn_references(body) == set(), where
+    assert seen
+
+
+def test_project_workers_hold_files_and_the_shell(builds):
+    catalogue = load_catalogue(REPO_ROOT / "templates")
+    files_and_shell = catalogue.resolve("worker", ["edit", "run"], None)
+    freeform = builds["freeform"].by_id
+    for stem in PROJECT_EMBEDS:
+        build = builds[stem]
+        assert "worker-fable" not in build.by_id, stem
+        assert "worker-high" not in build.by_id, stem
+        for rid in SPIKE_WORKERS:
+            front = build.by_id[rid].frontmatter
+            where = f"{stem}/{rid}"
+            assert front["tools"] == files_and_shell, where
+            assert not any(tool.startswith("mcp__") for tool in front["tools"]), where
+            if rid != "worker":
+                assert build.by_id[rid].harnesses == ["claude"], where
+                assert front["model"] == freeform[rid].frontmatter["model"], where
+        contrarian = build.by_id["spike-contrarian"].frontmatter
+        assert contrarian["model"] == freeform["contrarian"].frontmatter["model"], stem
+        assert contrarian["codex_model"] == freeform["contrarian"].frontmatter["codex_model"], stem
+
+
+def test_spike_review_reaches_downstream(builds):
+    """The spike contrarian's reports, and the points the report rejected or
+    left, reach the digester's state and the next pick and design."""
+    seen = 0
+    for stem in PROJECT_EMBEDS:
+        build = builds[stem]
+        for name, body in build.bodies("cycle-digester"):
+            seen += 1
+            where = f"{stem}/{name}"
+            flat = " ".join(body.split())
+            reading = _between(flat, "6. for a spike:", "7. for an architecture round")
+            assert "`spike-report.md`" in reading, where
+            assert "`spike-contrarian-<N>.md`" in reading, where
+            assert "**Review** section names" in reading, where
+            cycles = _between(flat, "4. **Cycles**", "5. **Learned**")
+            assert "each spike contrarian's report by path" in cycles, where
+            assert "records as rejected or left" in cycles, where
+            assert "quoted from the contrarian's report" in cycles, where
+        for rid in ("scope-planner", "architect"):
+            for name, body in build.bodies(rid):
+                seen += 1
+                flat = " ".join(body.split())
+                assert "the spike contrarians' reports on them" in flat, f"{stem}/{name}"
     assert seen
 
 
@@ -4912,7 +5104,7 @@ def test_project_roles_take_the_scope(builds):
             inputs = " ".join(_raw_section(body, "## Inputs").split())
             assert "the scope — every repository's path, primary first, each with its **launch branch** and **launch HEAD**" in inputs, where
             assert "the repository (your cwd)" not in flat, where
-            assert "6. **Leave every repository as found.**" in flat, where
+            assert "8. **Leave every repository as found.**" in flat, where
             assert "in every repository of the scope, `git checkout <launch branch>`" in flat, where
             assert "`spike-uncommitted-<repo basename>-<N>.patch`" in flat, where
             assert "uses the same `<name>` in both" in flat, where
@@ -5032,7 +5224,7 @@ def test_experimenter_never_bypasses_hooks(builds):
                 "every subject prefixed `spike:`",
             ):
                 assert phrase in flat, f"{where}: {phrase}"
-            for section in ("Question", "Method", "What was built", "Findings", "Implications", "Open"):
+            for section in SPIKE_REPORT_SECTIONS:
                 assert f"**{section}** —" in flat, f"{where}: {section}"
 
 
@@ -6166,6 +6358,9 @@ README_PINNED_ROLE_RE = re.compile(r"`(?P<role>[a-z0-9-]+)` \((?P<cli>Claude|Cod
 # instead of setting its label.
 OPTIONAL_PINNED_ROLES = {
     "freeform": frozenset({"worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"}),
+    # A spike runs without a pinned worker: its experimenter picks another.
+    "project-burndown": frozenset({"worker-haiku", "worker-sonnet", "worker-opus"}),
+    "project-burndown-auto": frozenset({"worker-haiku", "worker-sonnet", "worker-opus"}),
 }
 NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
 
@@ -6525,7 +6720,6 @@ FREEFORM_MODEL_WORKERS = {
 }
 FREEFORM_ROLES = {"lead", "worker", "worker-high", "explorer", "contrarian", "code-reviewer", *FREEFORM_MODEL_WORKERS}
 FREEFORM_MENU = FREEFORM_ROLES - LEADS
-TABLE_ROLE_RE = re.compile(r"^\| ([a-z][a-z-]*) \|", re.MULTILINE)
 # Words of the triage desk the general contrarian must not carry.
 TRIAGE_WORDS = ("todo-triage", "sketch", "todo.md", "covers", "slug", "store", "cluster")
 CONTRARIAN_REPORT_HEADINGS = (
@@ -6551,14 +6745,48 @@ def test_freeform_lead_menu_and_replies_name_the_other_roles(builds):
     for name, body in _freeform(builds).bodies("lead"):
         assert SPAWNING_PARTIAL_SENTINEL in body, name
         assert spawn_references(body) == set(), name
-        menu = _raw_section(body, "## The menu")
-        replies = _raw_section(body, "## Replies")
-        assert set(TABLE_ROLE_RE.findall(menu)) == FREEFORM_MENU, name
-        assert set(TABLE_ROLE_RE.findall(replies)) == FREEFORM_MENU, name
-        for role_id in FREEFORM_MENU:
-            row = next(line for line in replies.splitlines() if line.startswith(f"| {role_id} |"))
-            tokens = set(BACKTICKED_TOKEN_RE.findall(row))
-            assert tokens == RESULTS[role_id], f"{name}: {role_id}"
+        _assert_menu_and_results(
+            _raw_section(body, "## The menu"), _raw_section(body, "## Replies"), FREEFORM_MENU, name
+        )
+
+
+SHARED_MENU_ORDER = ("worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable", "explorer")
+SHARED_MENU_ROWS = (
+    "| worker | A task you can specify | The task and what done means; what it may change and what it must "
+    "leave alone; whether to commit; what to send back | What the task makes; its answer above the status line |",
+    "| explorer | Questions that reading files answers | A few related questions; the directory; the report path "
+    "| A cited report |",
+)
+
+
+def _table_rows(table: str) -> list[list[str]]:
+    return [
+        [cell.strip() for cell in line.strip()[1:-1].split(" | ")]
+        for line in table.splitlines()
+        if TABLE_ROLE_RE.match(line)
+    ]
+
+
+def test_shared_menu_rows_keep_their_cells_and_order(builds):
+    """In the lead's and the experimenter's menus, every menu row has four
+    cells and every result row two, the shared rows keep one order, and the
+    worker and explorer rows read the same in both."""
+    bodies = [(name, body, _raw_section(body, "## The menu"), _raw_section(body, "## Replies"))
+              for name, body in _freeform(builds).bodies("lead")]
+    for stem in ("project-burndown", "project-burndown-auto"):
+        for name, body in builds[stem].bodies("experimenter"):
+            menu, results = _raw_section(body, "## The menu").split("`OK` with one of these results")
+            bodies.append((f"{stem}/{name}", body, menu, results))
+    assert len(bodies) >= 3
+    for name, _body, menu, results in bodies:
+        menu_rows, result_rows = _table_rows(menu), _table_rows(results)
+        assert menu_rows and all(len(row) == 4 for row in menu_rows), name
+        assert result_rows and all(len(row) == 2 for row in result_rows), name
+        for rows in (menu_rows, result_rows):
+            shared = [row[0] for row in rows if row[0] in SHARED_MENU_ORDER]
+            assert shared == sorted(shared, key=SHARED_MENU_ORDER.index), name
+        for line in SHARED_MENU_ROWS:
+            assert line in menu.splitlines(), f"{name}: {line[:20]}"
 
 
 def test_freeform_lead_harness_bodies_differ_only_in_overlap_and_spawning(builds):

@@ -60,14 +60,18 @@ specific version if you want stability.
   `pr-liaison` (Claude only) in the `review-chain-stack-followup*` variants,
   and `worker-haiku` (Claude only), `worker-sonnet` (Claude only),
   `worker-opus` (Claude only) and `worker-fable` (Claude only) in the
-  `freeform*` variants. So:
+  `freeform*` variants, and `worker-haiku` (Claude only), `worker-sonnet`
+  (Claude only) and `worker-opus` (Claude only) in the `project-burndown*`
+  variants. So:
   - **With Claude alone** you can run every variant except
     `review-chain-split`, `review-chain-split-auto`.
   - **With Codex alone** you can run every variant except
     `review-chain-split`, `review-chain-split-auto`,
     `review-chain-stack-followup`, `review-chain-stack-followup-auto`.
     `freeform` runs too, but ccc refuses (exit 2) a launch of any of its
-    four Claude-pinned workers.
+    four Claude-pinned workers. `project-burndown*` run too, but ccc refuses
+    (exit 2) a launch of their three Claude-pinned workers; a spike's
+    experimenter then picks another worker.
 - **[`uv`](https://docs.astral.sh/uv/)**: every command below is `uv run …`.
   uv fetches its own Python 3.12 (`.python-version`, `python-preference =
   "only-managed"`), so no system Python is needed. Where uv's configuration
@@ -243,8 +247,8 @@ retrospective.
 | `todo-triage` | Rules on every unruled `TODO.md` entry | Claude or Codex |
 | `todo-burndown` | Works ruled entries down through `review-chain` | Claude or Codex |
 | `todo-burndown-auto` | Works ruled entries down through `review-chain-auto` | Claude or Codex |
-| `project-burndown` | Works a multi-cycle project into one stack of branches, one per cycle, through `review-chain` | Claude or Codex |
-| `project-burndown-auto` | `project-burndown` with the forester deciding, every pick reviewed before it runs and the user proxy at the architecture gate, through `review-chain-auto` | Claude or Codex |
+| `project-burndown` | Works a multi-cycle project into one stack of branches, one per cycle, through `review-chain` | Claude or Codex (three workers Claude only) |
+| `project-burndown-auto` | `project-burndown` with the forester deciding, every pick reviewed before it runs and the user proxy at the architecture gate, through `review-chain-auto` | Claude or Codex (three workers Claude only) |
 | `freeform` | A lead that chooses its own workflow, with workers, an explorer and reviewers; not only for software | Claude or Codex (four workers Claude only) |
 | `cycle-retro` | One role, `cycle-retrospective`, launched by `scripts/cycle_retro.py` to judge a finished cycle's spend | Claude or Codex |
 
@@ -749,7 +753,10 @@ round; the `cycle-digester`, which records each finished cycle in the
 project state; the `experimenter`, which runs spikes; the `publisher`,
 which pushes the stack and opens its PRs; and, in `-auto` only, the
 `scope-reviewer`, which reviews each pick before the cycle runs. The
-scope planner, the scope reviewer and the digester run on Opus.
+scope planner, the scope reviewer and the digester run on Opus. Beside
+them run the roles the experimenter launches: `worker`, `worker-haiku`,
+`worker-sonnet` and `worker-opus`, and the `spike-contrarian`, which
+reviews a spike's report.
 
 A project begun under the earlier workflow, whose driver record holds
 `plan` lines, is refused on resume: it continues as a new project whose
@@ -790,11 +797,27 @@ afresh what remains, writes `pick-c<C>-g<G>.md` — its **Kind**, **Chunk**,
 - a **spike** — one question the next chunk turns on that reading cannot
   settle. The `experimenter` answers it with the smallest experiment,
   on throwaway branches under `<p>/spike-<cycle dir basename>/`, and writes
-  `spike-report.md`. Nothing it builds ships. It directs its harness's own
-  subagents for exploration and implementation rather than spawning through
-  ccc: the work is done in subagents and only short results come back, so
-  its own context stays small over a long spike. The model it gives them is
-  a hint set per harness in `[vars] experimenter_subagent_models`;
+  `spike-report.md`. Nothing it builds ships. It launches workers,
+  explorers and the spike contrarian through ccc from its menu — `worker`,
+  `worker-haiku`, `worker-sonnet`, `worker-opus` and `explorer`, with no
+  `worker-fable` and no `worker-high` — and never its harness's own
+  subagents; on Codex only its definition's wording holds it to that. The
+  work is done in those launches and only short results come back, so its
+  own context stays small over a long spike. On Claude the spike's workers
+  hold files and the shell only: no MCP server, connected service, web
+  tool or in-session subagent. A `worker` ccc runs on Codex holds what
+  Codex gives every agent, restrained only by its brief. The
+  `spike-contrarian` reviews the drafted report for a misleading headline
+  and for conclusions that pick one of several interpretations of the data;
+  the experimenter runs an experiment that tells them apart, reframes, or
+  rejects one only with evidence that excludes it, and reviews at most
+  twice. A spike whose review cannot be launched escalates rather than
+  replying with an unreviewed report. The report carries a **Headline** that names every interpretation
+  the findings admit, **Interpretations and implications**, the
+  experiments that would resolve each ambiguity under **Open**, and a
+  **Review** section recording what was done with each point. The cycle
+  digester, the scope planner and the architect read the contrarian's
+  reports beside it;
 - an **architecture** round — when there is no obvious next chunk, or
   designing chunks one at a time risks short-sighted designs. No cycle dir
   and no branch: see **Architecture rounds** below;
@@ -1206,8 +1229,10 @@ for its runs under Claude:
   `burndown-orchestrator`, `triage-orchestrator` and `coder-supervisor`,
   which wait on background runs or a coder between requests; and
   `freeform`'s `worker-haiku`, `worker-sonnet`, `worker-opus` and
-  `worker-fable`, a deliberate operator setting with no measured basis yet:
-  they may wait on their own explorers between requests.
+  `worker-fable`, and `project-burndown*`'s `worker-haiku`,
+  `worker-sonnet` and `worker-opus`, a deliberate operator setting with no
+  measured basis yet: they may wait on their own explorers between
+  requests.
 - No key, so Claude Code's default: `lead` and `experimenter`, which a
   replay of November's session logs found better on the hour (they wait on
   long commands or a human).
@@ -1879,17 +1904,15 @@ one tool, since ccc reads an empty `tools` list as every tool. The `run` set
 carries `Bash` with `TaskStop` and `Monitor`, so no role can start a
 background process it cannot wait on and stop.
 
-The `subagents` set grants Claude Code's in-session subagent tools: `Agent`
-to start one, `SendMessage` to follow up with or resume it, and `ListAgents`
-to list who it can reach. `SendMessage` also reaches other Claude sessions,
-local or remote. A subagent is stopped with `TaskStop`, which the `run` set
-already grants. Only the `experimenter` names the set: a spike
-ships nothing, so it directs its own work with its harness's subagents
-instead of spawning through ccc. ccc neither routes nor audits what that tool
-starts — those subagents do not appear in `ccc status` and stop only with the
-session — and the role's allowlist should be assumed not to bind them. Every
-other role with a tool list spawns only through ccc; an unrestricted role
-holds the subagent tools, and everything else, without naming any set.
+No role with a tool list holds Claude Code's in-session subagent tools —
+`Agent`, `SendMessage` and `ListAgents` — which `[withheld]` records with
+their reasons: ccc neither routes nor audits what they start, and those
+subagents do not appear in `ccc status`. Every role with a tool list spawns
+only through ccc. An unrestricted role holds the subagent tools, and
+everything else, without naming any set. The `project-burndown*` workers
+are the restricted form of the same worker templates: each variant lists
+`toolsets = ["edit", "run"]` at `[roles.<id>]`, the role-tier list the next
+paragraph describes.
 
 `toolsets: unrestricted` — the string, in place of a list — opts a role out
 of a tool list: no `tools` key is emitted, and on Claude the role gets every
