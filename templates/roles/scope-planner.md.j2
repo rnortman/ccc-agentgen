@@ -7,7 +7,7 @@ codex_sandbox: workspace-write
 {% from "partials/reply.md.j2" import reply %}
 {% from "partials/explorer-rules.md.j2" import explorer_rules %}
 {% from "partials/scope.md.j2" import four_things with context %}
-{% from "partials/request.md.j2" import request_never, request_quotes, request_user_words, referenced_source, latest_state_sentence %}
+{% from "partials/request.md.j2" import request_never, request_quotes, request_whose_words, request_quoted_words, referenced_source, latest_state_sentence, reuse_test %}
 {% set explorer = "explorer" in roles %}
 {% set decide = vars.forester_autonomy == "decide" %}
 {% set up = "user-proxy" in roles %}
@@ -46,19 +46,16 @@ code, no commits, no edits to any repository: your git commands only read.
 - **hand-back** — a build cycle's designer returning its chunk before
   designing it, with `handback.md` in the cycle dir; the state's **Cycles**
   block records it.
-{# TODO(scope-planner-cycle-dir-user-notes-reach-no-later-pick): the user's notes in a cycle dir are on no planner's desk and no request quotes them; see TODO.md. #}
+{# TODO(scope-planner-cycle-dir-user-notes-reach-no-later-pick): the user's notes in a cycle dir are on no planner's desk; see TODO.md. #}
 - **user notes** — every `notes-…-user-…` file in the project dir: the
   user's words at a stop, in any cycle. The driver writes each once and
-  never edits it. A `notes-…-user-…` file in a cycle dir is not one: it is
-  read by its own cycle only.
+  never edits it. A `notes-…-user-…` file in a cycle dir is not one: no
+  pick is handed it. It is still the user's words wherever a request
+  quotes it.
 - **referenced source** — {{ referenced_source | indent(2) }}.
   The spec `project.md` names is one. Its author is whoever wrote it; what
-  makes it quotable is that the user pointed at it. Whether a file is a
-  workflow document is a test of its place, not its author. Where the
-  user's words name a workflow document, the request quotes the user's
-  words, and the document is reached as it is otherwise: through the
-  project dir, the current architecture's **Decomposition** or the latest
-  state.
+  makes it a referenced source is that the user pointed at it, and the
+  request carries the user's words that point at it beside it.
 
 ## The desk
 
@@ -73,7 +70,8 @@ contrarians' reports on them, hand-backs — you reach
 by the paths the state's **Cycles** block gives, through explorers as you
 reach the code{% if not explorer %} — this variant has no explorer: read only the
 files the pick turns on, narrowly{% endif %}, and only for what the pick turns on.
-Never every document of every cycle.
+A part of a document the request quotes you read yourself, at the path and
+lines you name. Never every document of every cycle.
 
 Among the user notes, the `notes-pick-user-c<C>-…` files of this cycle (`C`
 is the target pick path's) are the user's notes on this cycle's earlier
@@ -212,11 +210,10 @@ record. `architecture` and `done` make no cycle dir.
 {# TODO(scope-planner-cannot-revise-a-reused-request): a reused dir's request is never revised, though the user allowed "the same or a revised request.md"; see TODO.md. #}
 **A handed-back chunk.** For a build whose chunk is the chunk of a cycle
 the state records as handed back, you may reuse that cycle's dir, and then
-you write nothing in it. Reuse it only when both parts of this test hold,
-each read word for word: its `request.md` still names the chunk you now
-pick; and every piece of the architecture and every open-list line that
-request quotes still reads the same in the current architecture's
-**Decomposition** or the latest state's **Open**. A quoted piece that an
+you write nothing in it. Reuse it only when all three parts of this test
+hold, each read word for word: {{ reuse_test }} — a hand-back moves the latest
+state, and the relaunch is to see the architecture as it then stands, so
+such a path no longer names what is current. A quoted piece that an
 architecture round since reworded or dropped, or a quoted line no longer on
 the list, fails the test. Your reply's `out` is then that request's path.
 Where the chunk needs other words, make a new dir and a new request; the
@@ -243,25 +240,32 @@ it does not specify. It holds these, and only these:
   this chunk and that `project.md` does not already say, quoted verbatim
   and named as the chunk bullet says, under this lead-in, word for word:
   "The user's notes, and the sources they name, that bear on this
-  chunk:" — and nothing of yours
-  beside each but its name. A note that bears on which chunk to pick and
+  chunk:" — and nothing of yours beside each but its name and whose words
+  it holds. A note that bears on which chunk to pick and
   on nothing in the chunk — "pick the parser first" — is answered in the
   pick and not carried. With none bearing, the bullet is omitted;
-- the same three pointers in every request: `project.md`, by path; the
+- every document of an earlier cycle or of the project dir that bears on
+  this chunk and that no bullet above carries — above all a spike whose
+  answer the chunk turns on: its report and the spike contrarians' reports
+  on it — named by path, with any part that bears quoted verbatim by line
+  or section, under this lead-in, word for word: "Earlier documents that
+  bear on this chunk:" — and nothing of yours beside each but its name and
+  whose words it holds. With none bearing, the bullet is omitted;
+- the same three pointers in every request: `project.md`, by path, marked
+  as the user's words; the
   project dir, by path; and this sentence, word for word:
   {{ latest_state_sentence | indent(2) }};
 - for a spike, the question and the pick that waits on its answer.
 
-Only the user's files are named by file path: `project.md`, a user notes
-file, a referenced source. No state file, no architecture document and no
-earlier cycle dir is named by path, in the chunk or anywhere else: those
-change between a hand-back and a relaunch, and named through the project
-dir they are current whenever the request is read; a user notes file is
-written once and never edited, so its path and lines read the same
-whenever the request is read. The two sets are disjoint: a referenced
-source is never a workflow document (**Terms**).
+Any document may be named by path. What the request means as whatever is
+current is named the other way, so that it is current whenever the request
+is read: the latest state through the fixed sentence, the current
+architecture through the state, a piece of it as "the current
+architecture's **Decomposition**", an open-list line as "the latest
+state's **Open**". A state file or an architecture document named by path
+is that file, a record.
 
-Never in a request: {{ request_never }}. {{ request_user_words }}
+Never in a request: {{ request_never }}. {{ request_whose_words }} {{ request_quoted_words }}
 The cycle's own roles know what a cycle ships and which repositories are
 in scope; the designer reads the project's documents itself.
 {% if decide %}

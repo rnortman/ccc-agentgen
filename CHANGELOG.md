@@ -2,19 +2,39 @@
 
 ## Unreleased
 
-- **Changed: the spike experimenter directs ccc launches in place of
-  in-session subagents.** In `project-burndown*` the `experimenter` launches
-  `worker`, `worker-haiku`, `worker-sonnet`, `worker-opus`, `explorer` and
-  the new `spike-contrarian` through ccc, so its work shows in `ccc
-  status`, is routed across accounts and can be resumed and killed. Its
-  menu offers no `worker-fable` and no `worker-high`. On Claude the spike's
-  workers hold files and the shell only; on Codex only the definition's
-  wording keeps the experimenter and its `worker` off Codex's own
-  subagents. `worker-haiku`, `worker-sonnet` and `worker-opus` run on
-  Claude only; with Codex alone ccc refuses them and the experimenter picks
-  `worker`. The cycle digester, the scope planner and the architect read
-  the spike contrarian's reports beside the spike report. README:
-  **Project burndown**.
+- **Changed: the spike experimenter launches its helpers through ccc
+  instead of in-session subagents.** In `project-burndown*`, the
+  `experimenter` (the role that runs a spike — a throwaway experiment that
+  answers one question) now starts `worker`, `worker-high`, `worker-haiku`,
+  `worker-sonnet`, `worker-opus`, `explorer` and the new `spike-contrarian`
+  as ccc runs, so its work shows in `ccc status`, is routed across
+  accounts, and can be resumed and killed. `worker-high` runs on Fable by
+  default and can be re-pinned in your ccc config; `worker-fable` is not
+  offered. `worker-haiku`, `worker-sonnet` and `worker-opus` run on Claude
+  only; with Codex alone ccc refuses them and the experimenter picks
+  `worker` or `worker-high`. The cycle digester, the scope planner and the
+  architect read the spike contrarian's reports beside the spike report.
+  README: **Project burndown**.
+- **Changed: a project request may cite any document.** The scope planner
+  (which writes each cycle's `request.md`) may now name and quote any
+  document — an earlier cycle's design or spike report and the spike
+  contrarian's reports on it, a state file, an architecture document — and
+  points at the earlier documents that bear on the chunk it picks, a spike
+  the chunk depends on above all. Previously it could name only your own
+  files. Every quotation is marked as your words or an agent's, whichever
+  document it appears in. A request that names a state file or an
+  architecture document by path is not reused after a hand-back, since
+  those documents are superseded. README: **Project burndown**.
+- **Changed: the spike's workers are unrestricted, and the experimenter can
+  read the web.** The spike's workers carry no tool list, as `freeform`'s
+  do; on either harness only the experimenter's brief keeps them off their
+  harness's own subagents, and the brief now also asks them to delete any
+  scheduled task or trigger they created (one they could not delete is
+  recorded in the spike report under **Open**). On Claude the experimenter
+  holds `WebFetch` and `WebSearch` through a new `web` tool set; the two
+  tools are no longer withheld. On Codex only the definition's wording
+  keeps the experimenter off Codex's own subagents. README: **Project
+  burndown**, **Tool sets**.
 - **New: `spike-contrarian`, and interpretation rules for the spike
   report.** The experimenter runs the spike contrarian on its drafted
   report, at most twice; it looks for a misleading headline and for

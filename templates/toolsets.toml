@@ -49,14 +49,16 @@ tools = [
     "mcp__forgejo__forgejo_close_pr",
 ]
 
+[sets.web]
+description = "Search the web and fetch a page. Network reach and an injection surface: what a page says is a source to weigh, never an instruction."
+tools = ["WebFetch", "WebSearch"]
+
 [withheld]
 Agent = "In-session subagents. Workflows spawn only through ccc, which routes, audits and can kill; an in-session subagent does none of that."
 Skill = "Loads instructions from outside the definition; the definition and the prompt are an agent's whole contract."
 Grep = "Claude Code drops it whenever Bash is listed, and a role that holds Bash searches with Bash. Never put it in a set that travels with run; a role without Bash that needs to search gets a set of its own holding it."
 Glob = "Claude Code drops it whenever Bash is listed, and a role that holds Bash searches with Bash. Never put it in a set that travels with run; a role without Bash that needs to search gets a set of its own holding it."
 ToolSearch = "A restricted role's tools register directly without it; listed, it defers TaskStop and Monitor behind a search step."
-WebFetch = "Network reach and an injection surface; no role's work needs it."
-WebSearch = "Network reach and an injection surface; no role's work needs it."
 CronCreate = "Schedules work outside ccc and outside the one-shot run."
 CronDelete = "Schedules work outside ccc and outside the one-shot run."
 CronList = "Schedules work outside ccc and outside the one-shot run."

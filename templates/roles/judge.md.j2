@@ -8,7 +8,7 @@ codex_sandbox: workspace-write
 {% from "partials/scope.md.j2" import scope with context %}
 {% from "partials/shape.md.j2" import stack, project with context %}
 {% from "partials/diff-under-review.md.j2" import comment_sweep with context %}
-{% from "partials/request.md.j2" import request_never, request_quotes, request_user_words, latest_state_sentence %}
+{% from "partials/request.md.j2" import request_never, request_quotes, request_whose_words, request_quoted_words, latest_state_sentence, reuse_test %}
 {% set pick_phase = project and vars.forester_autonomy == "decide" %}
 {% set arch_phase = project %}
 You adjudicate a responder's dispositions against the findings they answer,
@@ -153,25 +153,31 @@ either side claims about the code yourself.
   judgement. Such a finding says the request holds something that
   definition says is never in one —
   {{ request_never | indent(2) }} —
-  or names a state file, an architecture document or an earlier cycle dir
-  by path, or carries a sentence pointing at the latest state that
+  or carries a quotation or names a document without marking it as that
+  definition says —
+  {{ request_whose_words | indent(2) }} —
+  or carries a sentence pointing at the latest state that
   departs, word for word, from this one:
   {{ latest_state_sentence | indent(2) }}
   The definition also says:
-  {{ request_user_words | indent(2) }}
+  {{ request_quoted_words | indent(2) }}
   So a **Kept** is disputed, too, whenever the request quotes something
   outside what it may quote —
   {{ request_quotes | indent(2) }} —
   or carries a quotation that does not read word for word at its named
   place. A **Kept** against a finding that a user note bearing on the
-  chunk is missing from the request is weighed like any other: whether a
-  note bears on a chunk is judgement, and neither side wins by default.
+  chunk is missing from the request, or that an earlier document bearing
+  on it is not cited, is weighed like any other: whether a note or a
+  document bears on a chunk is judgement, and neither side wins by
+  default.
 - A request the review never saw — the responder wrote it, turning a pick
   with no request into a build or a spike, or leaving a reused cycle dir
   for a new one — gets the reviewer's four questions from you: is the kind
   right; is this a defensible next chunk; is the request only a pointer;
   does a re-pick answer each of the user's notes on this cycle's earlier
-  picks? A request that fails one makes
+  picks? A request in a reused cycle dir also passes every part of the
+  planner's reuse test, each part read word for word — the test is:
+  {{ reuse_test | indent(2) }}. A request that fails one makes
   that disposition disputed.
 - A disputed item's concrete fix is bounded to the pick and the request:
   you pick no chunk of your own.

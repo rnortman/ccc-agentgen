@@ -228,6 +228,14 @@ def test_shipped_catalogue_withholds_the_agent_tools(tool):
     assert "subagents" not in {s.name for s in catalogue.sets}
 
 
+@pytest.mark.parametrize("tool", ["WebFetch", "WebSearch"])
+def test_shipped_catalogue_grants_the_web_tools_from_one_set(tool):
+    catalogue = load_catalogue(TEMPLATES)
+    assert catalogue is not None
+    assert catalogue.granting_set(tool) == "web"
+    assert tool not in catalogue.withheld
+
+
 @pytest.mark.parametrize("value", ["run", [3], [""], {"run": True}])
 def test_resolve_rejects_a_malformed_toolsets_value(root, value):
     with pytest.raises(AgentGenError, match=r"role r: `toolsets` must be a list of non-empty strings"):

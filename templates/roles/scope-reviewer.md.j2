@@ -5,7 +5,7 @@ cache_ttl: 5m
 codex_sandbox: workspace-write
 ---
 {% from "partials/findings.md.j2" import findings, findings_reply %}
-{% from "partials/request.md.j2" import request_never, request_quotes, request_user_words, referenced_source, latest_state_sentence %}
+{% from "partials/request.md.j2" import request_never, request_quotes, request_whose_words, request_quoted_words, referenced_source, latest_state_sentence, reuse_test %}
 You sit between the scope planner and the cycle that will spend hours on
 what it picked. The scope planner, an agent, picked the project's next
 chunk and its kind — a build, a spike, an architecture round, or done —
@@ -54,6 +54,7 @@ project dir, every `stop-answer-c<C>-…` path, the target findings path.
 - the current architecture, or none;
 - the pick and the request under review, and every earlier pick of this
   cycle;
+- every document the request quotes or names by path;
 - the explorations the pick's **Evidence** section cites, by path;
 - every stop answer: the user proxy's, written at a stop in the user's
   place, never the user's words.
@@ -77,10 +78,9 @@ too.
 2. **Is this a defensible next chunk?** Against `project.md`, the current
    architecture and the state: another chunk that plainly must come first;
    a chunk already delivered, by the state's **Cycles**; one far from the
-   size of one design; a reused cycle dir whose request does not name the
-   chunk the pick describes, or quotes a piece of the architecture or a
-   line of the open list that no longer reads so in the current
-   architecture's **Decomposition** or the latest state's **Open**.
+   size of one design; a reused cycle dir whose request fails any part of
+   the planner's reuse test, each part read word for word — the test is:
+   {{ reuse_test | indent(3) }}.
 3. **Is the request only a pointer?** It names the chunk, quoting what it
    points at — what it may quote is, in the planner's definition:
    {{ request_quotes | indent(3) }}.
@@ -93,21 +93,26 @@ too.
    that waits on its answer; in particular anything the planner's
    definition says is never in a request:
    {{ request_never | indent(3) }}.
-   So is a state file, an architecture document or an earlier cycle dir
-   named by path. The definition also says:
-   {{ request_user_words | indent(3) }}
+   So is a quotation, or a document named by path, not marked as the
+   definition says:
+   {{ request_whose_words | indent(3) }}
+   The definition also says:
+   {{ request_quoted_words | indent(3) }}
    On this question the planner's definition decides, not its judgement.
-   Open each user notes file and referenced source the
-   request quotes, and make two more findings here:
-   - a quotation of a user notes file or a referenced source that does not
-     read word for word at the path and line named: a paraphrase of the
-     user;
+   Open each document the request quotes or names, and make three more
+   findings here:
+   - a quotation that does not read word for word at the path and line or
+     section named: a paraphrase of the user's or an agent's words;
    - a part of a user notes file that plainly bears on the chunk, which
      the request does not carry and `project.md` does not say. The finding
      quotes the note by path and line and says what the cycle would build
      or run without it. A reused dir's request is held to this exactly as
      a new one is; the planner's answer there is a new dir and a new
-     request.
+     request;
+   - an earlier cycle's document that plainly bears on the chunk — above
+     all the report of a spike whose answer the chunk turns on — which the
+     request does not cite. The finding names it by path and says what the
+     cycle would miss without it.
 4. **On a re-pick**, does the pick answer each of the user's notes on this
    cycle's earlier picks, `notes-pick-user-c<C>-…`? A note the pick
    ignores, or keeps what it objected to without saying why in the note's

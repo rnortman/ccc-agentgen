@@ -512,6 +512,7 @@ SET_FLOORS = {
     "write": {"Write"},
     "edit": {"Write", "Edit", "NotebookEdit"},
     "run": {"LSP", "Bash", "TaskStop", "Monitor"},
+    "web": {"WebFetch", "WebSearch"},
 }
 
 
@@ -553,7 +554,7 @@ def test_experimenter_stops_what_it_started():
         assert ("each background task with TaskStop," in step) == (harness == "claude"), harness
 
 
-EXPERIMENTER_OPTIONAL = ("worker-haiku", "worker-sonnet", "worker-opus", "explorer")
+EXPERIMENTER_OPTIONAL = ("worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "explorer")
 MENU_ROW_RE = re.compile(r"^\| ([a-z][a-z0-9-]*) \|", re.MULTILINE)
 
 
@@ -587,6 +588,18 @@ def test_experimenter_menu_names_only_the_roles_present(present):
             assert f"| {absent} |" not in body, f"{where}: {absent}"
         if "explorer" not in present:
             assert re.search(r"\bexplorers?\b", body) is None, where
+        flat = " ".join(body.split())
+        if present & {"worker-haiku", "worker-sonnet", "worker-opus"}:
+            unpinned = (
+                "`worker` and `worker-high` run" if "worker-high" in present else "`worker` runs"
+            )
+            assert (
+                f"The model-pinned workers run only on Claude. {unpinned} on whichever harness ccc"
+                " picks." in flat
+            ), where
+        else:
+            assert "The model-pinned workers" not in body, where
+        assert re.search(r"^- Every worker is unrestricted\.", body, re.MULTILINE), where
 
 
 def test_no_role_body_names_the_glob_tool(full):

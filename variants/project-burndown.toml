@@ -124,24 +124,23 @@ codex_model = "gpt-6-sol"
 model = "claude-opus-5-5[1M]"
 codex_model = "gpt-5.6-terra"
 
-# The spike experimenter's menu: no `worker-fable` and no `worker-high`.
-# On Claude each worker holds files and the shell only; on Codex a `worker`
-# holds what Codex gives it. `worker` takes [defaults]; the pinned workers
-# set `harness: claude` in their templates.
+# The spike experimenter's menu: `worker-high` and no `worker-fable`.
+# Every worker is unrestricted, as `freeform`'s are. `worker` takes
+# [defaults]; the pinned workers set `harness: claude` in their templates.
 [roles.worker]
-toolsets = ["edit", "run"]
+
+[roles.worker-high]
+model = "claude-fable-5-2[1M]"
+codex_model = "gpt-6-astra"
 
 [roles.worker-haiku]
 model = "claude-haiku-5-5"
-toolsets = ["edit", "run"]
 
 [roles.worker-sonnet]
 model = "claude-sonnet-5-5"
-toolsets = ["edit", "run"]
 
 [roles.worker-opus]
 model = "claude-opus-5-5[1M]"
-toolsets = ["edit", "run"]
 
 # Reviews the experimenter's spike report.
 [roles.spike-contrarian]

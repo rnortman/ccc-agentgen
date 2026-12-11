@@ -754,8 +754,8 @@ project state; the `experimenter`, which runs spikes; the `publisher`,
 which pushes the stack and opens its PRs; and, in `-auto` only, the
 `scope-reviewer`, which reviews each pick before the cycle runs. The
 scope planner, the scope reviewer and the digester run on Opus. Beside
-them run the roles the experimenter launches: `worker`, `worker-haiku`,
-`worker-sonnet` and `worker-opus`, and the `spike-contrarian`, which
+them run the roles the experimenter launches: `worker`, `worker-high`,
+`worker-haiku`, `worker-sonnet` and `worker-opus`, and the `spike-contrarian`, which
 reviews a spike's report.
 
 A project begun under the earlier workflow, whose driver record holds
@@ -799,14 +799,18 @@ afresh what remains, writes `pick-c<C>-g<G>.md` — its **Kind**, **Chunk**,
   on throwaway branches under `<p>/spike-<cycle dir basename>/`, and writes
   `spike-report.md`. Nothing it builds ships. It launches workers,
   explorers and the spike contrarian through ccc from its menu — `worker`,
-  `worker-haiku`, `worker-sonnet`, `worker-opus` and `explorer`, with no
-  `worker-fable` and no `worker-high` — and never its harness's own
+  `worker-high`, `worker-haiku`, `worker-sonnet`, `worker-opus` and
+  `explorer`, with no `worker-fable` — and never its harness's own
   subagents; on Codex only its definition's wording holds it to that. The
   work is done in those launches and only short results come back, so its
-  own context stays small over a long spike. On Claude the spike's workers
-  hold files and the shell only: no MCP server, connected service, web
-  tool or in-session subagent. A `worker` ccc runs on Codex holds what
-  Codex gives every agent, restrained only by its brief. The
+  own context stays small over a long spike. The spike's workers are
+  unrestricted, as `freeform`'s are, with the same reach (**The workers'
+  reach**, under **Freeform**); only the experimenter's brief holds them
+  to launching subagents through ccc. `worker-high` runs on Fable
+  (`gpt-6-astra` on Codex) by default, which your ccc preferences
+  override. The experimenter itself reads the web: on Claude it holds
+  `WebFetch` and `WebSearch` (the `web` tool set), on Codex whatever web
+  search your Codex config enables. The
   `spike-contrarian` reviews the drafted report for a misleading headline
   and for conclusions that pick one of several interpretations of the data;
   the experimenter runs an experiment that tells them apart, reframes, or
@@ -827,15 +831,20 @@ afresh what remains, writes `pick-c<C>-g<G>.md` — its **Kind**, **Chunk**,
 **The request** a build or a spike runs on only points: its provenance
 line, the chunk in a few sentences quoting what it points at — lines of
 `project.md`, lines of your notes, a source you name, a piece of the
-current architecture's **Decomposition**, a line of the state's **Open** —
-the parts of your notes, and of the sources they name, that bear on the
+current architecture's **Decomposition**, a line of the state's **Open**,
+any other document — an earlier cycle's design or spike report, the spike
+contrarians' reports, a state file, an architecture document — by path,
+every quotation marked as your words or an agent's — the parts of your
+notes, and of the sources they name, that bear on the
 chunk, quoted under "The user's notes, and the sources they name, that
 bear on this chunk:", and fixed pointers to `project.md`, the
 project dir, and how to find the latest state there. No design, rule,
 constraint, non-goal, done criterion or tracker entry of the planner's
-own, and no state file, architecture document or earlier cycle dir by
-path. The build's designer reads `project.md`, the latest state, the
-current architecture and the notes the request quotes itself; the
+own. A request that names a state file or an architecture document by
+path is not reused after a hand-back: the planner makes a new cycle dir.
+The build's designer reads `project.md`, the latest state, the current
+architecture and the notes and the documents the request quotes or cites
+itself; the
 architecture does not bind it, but the design names every departure from
 it, and the design reviewer checks each.
 
@@ -844,7 +853,9 @@ architecture gate — `notes-pick-user-…` or `notes-architecture-user-…` in
 the project dir — is an addendum to `project.md`, read by every later
 pick, and the request quotes it wherever it bears on the chunk. A note you
 write at a gate or a stop inside a cycle — a cycle's design gate, a stop
-during its implementation — is read by that cycle only. A note meant for
+during its implementation — is handed to no later pick, so it does not
+carry; where a later request quotes it, the quotation is marked as your
+words. A note meant for
 the whole project is written at a pick or an architecture gate.
 
 **Hand-back.** A build's designer that finds the chunk cannot be designed
@@ -1909,16 +1920,16 @@ No role with a tool list holds Claude Code's in-session subagent tools —
 their reasons: ccc neither routes nor audits what they start, and those
 subagents do not appear in `ccc status`. Every role with a tool list spawns
 only through ccc. An unrestricted role holds the subagent tools, and
-everything else, without naming any set. The `project-burndown*` workers
-are the restricted form of the same worker templates: each variant lists
-`toolsets = ["edit", "run"]` at `[roles.<id>]`, the role-tier list the next
-paragraph describes.
+everything else, without naming any set. The `web` set grants `WebFetch`
+and `WebSearch`; the spike `experimenter` is the shipped role that names
+it. Every other role with a tool list withholds both.
 
 `toolsets: unrestricted` — the string, in place of a list — opts a role out
 of a tool list: no `tools` key is emitted, and on Claude the role gets every
 built-in tool, including any Claude Code adds later, and every MCP server
 connected to the session. It is a word someone wrote, never an omission; the
-shipped roles that use it are `freeform`'s six workers. It is accepted at
+shipped roles that use it are `freeform`'s six workers and the
+`project-burndown*` spike workers. It is accepted at
 every tier like a list, so a variant can restrict an unrestricted template
 role with a list at `[roles.<id>]`, or the reverse. Beside it, `tools`
 extras are an error naming the role; another string is an error; a

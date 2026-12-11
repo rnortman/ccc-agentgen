@@ -1,36 +1,53 @@
 {#- A project cycle's request, as the roles that write, review and judge it
     render it: what it never holds, what it may quote, what a referenced
-    source is, why a quotation of the user's words is none of the
-    never-list, and the fixed sentence that points at the latest state.
+    source is, how every quotation and named document is marked as the
+    user's words or an agent's, why a verbatim quotation is none of the
+    never-list, the fixed sentence that points at the latest state, and
+    the test a handed-back cycle's request passes to be reused.
     Line breaks carry no indentation; a caller rendering one inside a list
     item indents it. -#}
 {% set request_never %}a constraint, a non-goal, a done criterion, a design
 choice, a rule, a tracker entry, a ruling, a repository list, a branch
-name, or a paraphrase of the user{% endset %}
+name, or a paraphrase of the user's or an agent's words{% endset %}
 {% set latest_state_sentence %}"The latest project state is the
 `state-c<N>.md` in the project dir with the numerically highest `N` (there
 is none before the first cycle is digested); its **Architecture** section
 names the current architecture, and its **Cycles** block lists the earlier
 cycles and their documents by path."{% endset %}
 {% set referenced_source %}a document the user's words name, in
-`project.md` or in a user notes file, that the workflow did not write, and
-never a workflow document, whoever names it: a file in the project dir
-other than `project.md` and the user notes (a state file, an architecture
-document, a pick, a stop answer) or any file in a cycle dir{% endset %}
+`project.md` or in a user notes file{% endset %}
 {% set request_quotes %}a part of `project.md`, by path and line; a part
 of a user notes file, by path and line; a part of a referenced source,
 named as the user names it — a path, a URL — and by line or section where
 it has them, together with the user's words that reference it, quoted by
 path and line, where a referenced source is {{ referenced_source }}; a piece of the current architecture, named as "the current
-architecture's **Decomposition**" and by the piece's own name; or a line
-of the open list, named as "the latest state's **Open**"{% endset %}
-{% set request_user_words %}A verbatim quotation from `project.md`, a user
-notes file or a referenced source, named as the list of what a request may
-quote says, is none of the things a request never holds, whatever it
-says: the words are the user's, or the user pointed at them, and the
-planner states nothing by carrying them. The planner's own sentence about
-what a quotation means for the chunk is a paraphrase of the user and stays
-out. A path that stands inside a verbatim quotation of the user's words
-is the user's naming, not the request's, and is no state file,
-architecture document or earlier cycle dir named by path; the request
-itself still names none, and quotes nothing from the file so named.{% endset %}
+architecture's **Decomposition**" and by the piece's own name; a line
+of the open list, named as "the latest state's **Open**"; or a part of
+any other document that is not a referenced source — an earlier cycle's
+request, design, delta, spike
+report, spike contrarian's report, hand-back or log, a state file, an
+architecture document, a pick, a stop answer — by path and by line or
+section{% endset %}
+{% set request_whose_words %}Every quotation in a request, and every
+document it names, is marked as the user's words or as an agent's,
+whichever document the words stand in. `project.md` and every
+`notes-…-user-…` file, in the project dir or in a cycle dir, are the
+user's; every other document the workflow wrote is an agent's, named as
+its provenance names it — "(the experimenter's, an agent's)"; a
+referenced source is whoever's wrote it, as its provenance or the user's
+words that name it say. The user's words quoted inside an agent's document
+stay the user's, marked "the user's words, as quoted in" that document's
+path and line, and are quoted from their own file instead wherever that
+file is `project.md` or a `notes-…-user-…` file; an agent's words inside a
+user's file — text the user relayed, as the file says — stay the agent's.{% endset %}
+{% set request_quoted_words %}A verbatim quotation, named and marked as the
+request's rules say, is none of the things a request never holds, whatever
+it says: the planner states nothing by carrying it. The user's words are
+what the user said; an agent's words are that agent's claim, which the
+cycle checks as it checks any agent's. The planner's own sentence about
+what a quotation means for the chunk is a paraphrase and stays out.{% endset %}
+{% set reuse_test %}its `request.md` still names the chunk now picked;
+every piece of the architecture and every open-list line that request
+quotes still reads the same in the current architecture's
+**Decomposition** or the latest state's **Open**; and it names no state
+file and no architecture document by path{% endset %}

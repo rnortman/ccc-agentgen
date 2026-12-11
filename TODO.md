@@ -25,27 +25,24 @@ agentgen emits no Codex tool list (`HARNESS_KEYS` in `src/agentgen/model.py`
 gives Codex only `codex_model`, `codex_effort` and `codex_sandbox`), and ccc
 passes Codex no per-role switch for any of the three.
 
-So the spike `experimenter`, and a `worker` that ccc runs on Codex for it,
-can start subagents that ccc neither routes nor audits, and that `ccc
-status`, the spike log and the project driver's stray check never see. Both
-can also act on whatever connected services those MCP servers reach, and
-read the web, where a page can inject instructions. A spike runs
-unattended, and in `project-burndown-auto` no human is in the loop at all.
-Only wording holds the subagents to ccc: the experimenter's **Spawn only
-through ccc** paragraph and the brief it gives its workers. The brief also
-forbids a worker MCP servers, connected services and web tools. The
-experimenter's own definition says nothing against its using them: on
-Codex nothing restrains it there, not even wording. On Claude the same
-roles' tool lists withhold `Agent`, `WebFetch` and `WebSearch` and grant no
-MCP tool, so the gap is Codex's alone.
+So the spike `experimenter` can start subagents that ccc neither routes
+nor audits, and that `ccc status`, the spike log and the project driver's
+stray check never see. It can also act on whatever connected services
+those MCP servers reach. A spike runs unattended, and in
+`project-burndown-auto` no human is in the loop at all. Only wording holds
+it to ccc: its **Spawn only through ccc** paragraph. Its definition says
+nothing against its using MCP servers: on Codex nothing restrains it
+there, not even wording. On Claude its tool list withholds `Agent` and
+grants no MCP tool, so the gap is Codex's alone. It reads the web on both
+harnesses: on Claude it holds `WebFetch` and `WebSearch` (the `web` set).
+The spike's workers are unrestricted on both harnesses, as `freeform`'s
+are, and so, like them, are no part of this entry.
 
 Until ccc can switch these off per role, an operator has two controls, each
-with a cost. Per role: route `experimenter` and `worker` to Claude, with
+with a cost. Per role: route `experimenter` to Claude, with
 `[agents.<type>] harness = "claude"` in ccc's preference file or
-`CCC_HARNESS_<AGENT>=claude`; those roles then no longer run on Codex, so a
-setup with Codex alone cannot run a spike, and the line for `worker` also
-routes `freeform`'s `worker` to Claude unless the project runs use their
-own preference set. For every Codex launch at once:
+`CCC_HARNESS_<AGENT>=claude`; that role then no longer runs on Codex, so a
+setup with Codex alone cannot run a spike. For every Codex launch at once:
 remove servers from the Codex config that ccc's Codex launches read, or
 pass Codex config overrides through ccc's site config `[codex]
 extra_args`, which ccc appends to every Codex argv; either also reaches the
@@ -53,23 +50,18 @@ extra_args`, which ccc appends to every Codex argv; either also reaches the
 
 The work, once ccc can switch them off at launch: accept ccc's new
 frontmatter keys in `CCC_KEYS` and among the Codex keys of `HARNESS_KEYS`
-(`src/agentgen/model.py`); set in-session subagents off, web search off and
-MCP servers to none on the experimenter
-(`templates/roles/experimenter.md.j2`) and on the project variants' `worker`
-(`[roles.worker]` in `variants/project-burndown.toml` and
-`variants/project-burndown-auto.toml`); reword the experimenter's **Spawn
-only through ccc** paragraph, which says wording is the only restraint on
-Codex, **The brief**'s "on Codex the brief is the only restraint", and the
-menu's note that a Codex `worker` holds MCP servers and web search with its
-brief the only restraint; and correct the README **Project burndown**
-sentence "A `worker` ccc runs on Codex holds what Codex gives every agent,
-restrained only by its brief".
+(`src/agentgen/model.py`); set in-session subagents off and MCP servers to
+none on the experimenter (`templates/roles/experimenter.md.j2`), whose web
+search stays on: it holds the web tools on Claude too; and reword the
+experimenter's **Spawn only through ccc** paragraph, which says wording is
+the only restraint on Codex.
 
 Other roles: every role with a tool list that can run on Codex should carry
-the keys, not only these. On Claude each of them withholds `Agent`,
-`WebFetch` and `WebSearch` and spawns only through ccc (README **Tool
-sets**, the `[withheld]` table of `templates/toolsets.toml`), so the keys
-make Codex hold to what Claude's list already enforces. A role pinned to
+the keys, not only these. On Claude each of them withholds `Agent` and
+spawns only through ccc, and each but the experimenter withholds
+`WebFetch` and `WebSearch` (README **Tool sets**,
+`templates/toolsets.toml`), so the keys make Codex hold to what Claude's
+list already enforces; the experimenter's keys leave web search on. A role pinned to
 Claude (`harness: claude`, such as `pr-liaison` and the model-pinned
 workers `worker-haiku`, `worker-sonnet` and `worker-opus`) needs no Codex
 key: it never runs on Codex, and `merge_frontmatter` drops Codex keys from
@@ -86,13 +78,10 @@ Claude they hold `Agent`, the web tools and every MCP server
 **Done when** ccc can launch a role on Codex without its in-session
 subagents, without web search, and with a chosen set of MCP servers or
 none, and the roles above carry the keys; or the owner rules the
-experimenter and `worker` Claude-only (`harness: claude` in
-`experimenter.md.j2`, and `harness = "claude"` under `[roles.worker]` in
-the two project variants rather than in the `worker` template `freeform`
-shares, which would move `freeform`'s `worker` off Codex too), giving up
-spikes on a setup with Codex alone; or the owner
-rules the wording restraint, and for the experimenter's own MCP and web
-reach the absence of any restraint, enough.
+experimenter Claude-only (`harness: claude` in `experimenter.md.j2`),
+giving up spikes on a setup with Codex alone; or the owner rules the
+wording restraint, and for the experimenter's own MCP reach the absence of
+any restraint, enough.
 
 The entry for `ccc`, not yet filed there; to be filed in
 `../ccc/TODO.md`, after `claude-stream-liveness`, by the owner:
@@ -100,7 +89,7 @@ The entry for `ccc`, not yet filed there; to be filed in
 ```
 ## `codex-native-subagents-switch`
 
-A role's definition cannot switch off what Codex gives every agent ccc launches on it: its own in-session subagents, the MCP servers the operator's Codex config enables, and its web search. Codex enables subagents by default (`codex features list` reports `multi_agent  stable  true` on codex-cli 0.162.1); which MCP servers, and whether web search, an operator's Codex config enables was not checked against a real config. `build` in `src/harness/codex.rs` passes Codex only the model, effort, `developer_instructions`, sandbox, approval, `-C` and the site-wide `[codex] extra_args`, so an agent ccc launches on Codex can start subagents that ccc neither routes nor audits and that `ccc status` never shows, act through those MCP servers on the operator's connected services, and search the web, with nothing per role to stop it short of routing the role to another harness. On Claude a role's `tools` allowlist withholds `Agent`, `WebFetch` and `WebSearch` and names the MCP tools it may call; through ccc, Codex has no equivalent, and `[codex] extra_args` applies to every Codex launch alike. The work: definition frontmatter keys that ccc turns into Codex config overrides on launch and on resume: one disabling in-session subagents (`-c features.multi_agent=false`), one disabling web search, and one giving the MCP servers to load, none or a list (ccc-agentgen's `publisher` calls forgejo tools on Claude and may run on Codex); every key name to confirm against the installed Codex. To settle first: one key per feature or one key listing what stays on, and whether the MCP list shares its form with the Claude-side `spawn-mcp-allowlist` ccc-agentgen asks for. Done when a definition can be launched on Codex without in-session subagents, without web search, and with a chosen set of MCP servers or none. Code site: `build` in `src/harness/codex.rs`.
+A role's definition cannot switch off what Codex gives every agent ccc launches on it: its own in-session subagents, the MCP servers the operator's Codex config enables, and its web search. Codex enables subagents by default (`codex features list` reports `multi_agent  stable  true` on codex-cli 0.162.1); which MCP servers, and whether web search, an operator's Codex config enables was not checked against a real config. `build` in `src/harness/codex.rs` passes Codex only the model, effort, `developer_instructions`, sandbox, approval, `-C` and the site-wide `[codex] extra_args`, so an agent ccc launches on Codex can start subagents that ccc neither routes nor audits and that `ccc status` never shows, act through those MCP servers on the operator's connected services, and search the web, with nothing per role to stop it short of routing the role to another harness. On Claude a role's `tools` allowlist withholds `Agent`, and `WebFetch` and `WebSearch` unless it names a set granting them, and names the MCP tools it may call; through ccc, Codex has no equivalent, and `[codex] extra_args` applies to every Codex launch alike. The work: definition frontmatter keys that ccc turns into Codex config overrides on launch and on resume: one disabling in-session subagents (`-c features.multi_agent=false`), one disabling web search, and one giving the MCP servers to load, none or a list (ccc-agentgen's `publisher` calls forgejo tools on Claude and may run on Codex); every key name to confirm against the installed Codex. To settle first: one key per feature or one key listing what stays on, and whether the MCP list shares its form with the Claude-side `spawn-mcp-allowlist` ccc-agentgen asks for. Done when a definition can be launched on Codex without in-session subagents, without web search, and with a chosen set of MCP servers or none. Code site: `build` in `src/harness/codex.rs`.
 ```
 
 ## `correctness-plan-out-check-recomputes-today-on-cold-resume`
@@ -476,21 +465,16 @@ In the project workflows the scope planner is handed every
 `notes-…-user-…` file in the project dir, and a request may quote them.
 The user's notes written inside a cycle dir — `notes-design-user-r<R>.md`
 at a cycle's design gate, `notes-triage-user-k<K>.md` at a stop inside a
-cycle — are on no later scope planner's desk and no request may quote
-them, so a note written there that speaks to a later chunk is lost. The
+cycle — are on no later scope planner's desk, so a note written there that speaks to a later chunk is lost. The
 user asked for all of them: "the request needs to be able to quote from
 any user notes or any sources the user referenced in the original
 project.md or any future notes". The work is to get a cycle dir's user
-notes to later picks. Two things stand in the way. The driver hands
+notes to later picks. One thing stands in the way: the driver hands
 paths and reads no state ("You never read an artifact",
 `templates/roles/project-orchestrator.md.j2`), so it cannot hand the
 planner the notes paths of the cycle dirs the state's **Cycles** block
 lists; the planner would have to find them itself, against "Never every
-document of every cycle". And a request may not name an earlier cycle
-dir by path — "No state file, no architecture document and no earlier
-cycle dir is named by path" — a rule the scope planner, the scope
-reviewer and the judge each hold, which would need an exception for
-these files in all three. Code site: the **user notes** term in
+document of every cycle". Code site: the **user notes** term in
 `templates/roles/scope-planner.md.j2`.
 
 ## `squash-has-no-tree-check`
