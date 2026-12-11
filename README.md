@@ -53,9 +53,8 @@ specific version if you want stability.
   0.6.2: a ccc without it refuses every definition that carries the key.
   Every unrestricted role — the `freeform` lead and workers, the
   `project-burndown*` spike workers — carries the `disallowed_tools` key
-  ([Tool sets](#tool-sets)), which needs a ccc newer than 0.13.0: a ccc
-  without it refuses those definitions. Until a ccc release has it, install
-  ccc from its repository.
+  ([Tool sets](#tool-sets)), which needs ccc 0.14.0 or newer: an older ccc
+  refuses those definitions.
 - **`claude` and/or `codex`** CLIs on `PATH`, logged in (`CCC_CLAUDE_BIN` /
   `CCC_CODEX_BIN` override the lookup; ccc's
   [Install](https://github.com/rnortman/ccc#install)). Every role in every

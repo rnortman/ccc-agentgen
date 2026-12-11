@@ -2556,7 +2556,7 @@ def _assert_current_ccc(result: subprocess.CompletedProcess, role_id: str) -> No
     if not any(line.startswith("agents config: ") for line in result.stderr.splitlines()):
         pytest.fail(
             f"{role_id}: ccc at {CCC_BINARY} does not print `agents config:` on stderr; "
-            f"install a current ccc from its repository, or name one in AGENTGEN_CCC\n"
+            f"install a current ccc, or name one in AGENTGEN_CCC\n"
             f"ccc which stderr:\n{result.stderr}"
         )
 
@@ -2579,7 +2579,7 @@ def _assert_ccc_knows_cache_ttl(result: subprocess.CompletedProcess, role_id: st
 
 
 CCC_PREDATES_DISALLOWED_TOOLS = (
-    "ccc predates `disallowed_tools`: install a ccc newer than 0.13.0, or name one in AGENTGEN_CCC"
+    "ccc predates `disallowed_tools`: install ccc 0.14.0 or newer, or name one in AGENTGEN_CCC"
 )
 
 

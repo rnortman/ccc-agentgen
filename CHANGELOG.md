@@ -71,8 +71,8 @@
   set.** `Agent` is denied to every role, and `SendMessage` and
   `ListAgents` are withheld again; no role with a tool list holds them.
   README: **Tool sets**.
-- **Action needed:** install a ccc newer than 0.13.0 (from its repository
-  until a release has it) before redeploying: an older ccc refuses every
+- **Action needed:** install ccc 0.14.0 or newer before redeploying: an
+  older ccc refuses every
   unrestricted role's definition, since it carries `disallowed_tools`.
   Regenerate and redeploy (`agentgen deploy`). A variant of your own
   that names the `web` tool set must drop it. A variant of your own that
