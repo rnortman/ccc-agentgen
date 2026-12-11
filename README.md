@@ -51,7 +51,11 @@ specific version if you want stability.
   needs. The definitions use the `cache_ttl` frontmatter key
   ([Prompt-cache TTL](#prompt-cache-ttl)), which needs a ccc newer than
   0.6.2: a ccc without it refuses every definition that carries the key.
-  Until a ccc release has it, install ccc from its repository.
+  Every unrestricted role — the `freeform` lead and workers, the
+  `project-burndown*` spike workers — carries the `disallowed_tools` key
+  ([Tool sets](#tool-sets)), which needs a ccc newer than 0.13.0: a ccc
+  without it refuses those definitions. Until a ccc release has it, install
+  ccc from its repository.
 - **`claude` and/or `codex`** CLIs on `PATH`, logged in (`CCC_CLAUDE_BIN` /
   `CCC_CODEX_BIN` override the lookup; ccc's
   [Install](https://github.com/rnortman/ccc#install)). Every role in every
@@ -801,15 +805,17 @@ afresh what remains, writes `pick-c<C>-g<G>.md` — its **Kind**, **Chunk**,
   explorers and the spike contrarian through ccc from its menu — `worker`,
   `worker-high`, `worker-haiku`, `worker-sonnet`, `worker-opus` and
   `explorer`, with no `worker-fable` — and never its harness's own
-  subagents; on Codex only its definition's wording holds it to that. The
+  subagents; on Claude it does not hold `Agent`, and on Codex only its
+  definition's wording holds it to that. The
   work is done in those launches and only short results come back, so its
   own context stays small over a long spike. The spike's workers are
   unrestricted, as `freeform`'s are, with the same reach (**The workers'
-  reach**, under **Freeform**); only the experimenter's brief holds them
-  to launching subagents through ccc. `worker-high` runs on Fable
+  reach**, under **Freeform**). On Claude they do not hold `Agent`; on
+  Codex only the experimenter's brief holds them to launching subagents
+  through ccc. `worker-high` runs on Fable
   (`gpt-6-astra` on Codex) by default, which your ccc preferences
   override. The experimenter itself reads the web: on Claude it holds
-  `WebFetch` and `WebSearch` (the `web` tool set), on Codex whatever web
+  `WebFetch` and `WebSearch` (as every role does), on Codex whatever web
   search your Codex config enables. The
   `spike-contrarian` reviews the drafted report for a misleading headline
   and for conclusions that pick one of several interpretations of the data;
@@ -1069,9 +1075,8 @@ The four `worker-<model>` roles are Claude only (`harness: claude`): they are
 how the lead picks a specific model. `worker` and `worker-high` run on
 whichever harness ccc picks.
 
-The lead runs on Fable with files, the shell and `ccc` (`[edit, run]`), and
-no web, MCP or in-session subagent tools: anything that needs them is one
-worker launch away. It asks you once where its working dir goes, unless the
+The lead runs on Fable and is unrestricted, as the workers are, with the
+same reach (**The workers' reach**, below). It asks you once where its working dir goes, unless the
 project's documentation standard says; there it writes your request
 verbatim as `request.md` and keeps `journal.md` — each decision, each
 launch as it is issued with its output path and then its session id, each
@@ -1086,14 +1091,18 @@ do not stop it. A long, well-specified software change belongs in a review
 chain, whose orchestrator never reads the work and can run for days.
 
 **The workers' reach.** All six workers are unrestricted (`toolsets:
-unrestricted`, [Tool sets](#tool-sets)). On Claude that is every built-in
-tool — web access, cron and remote triggers that outlast the run,
-in-session subagents — and every tool of every MCP server Claude Code loads
-for that spawn: the servers and claude.ai connectors of the account ccc picks
-for it (any profile in `[claude] profiles`, or the ambient login) and the
-`.mcp.json` of the worker's `--cwd`. The lead's own session plays no part.
-Their definition says nothing to restrain them; the lead's prompt is the
-only restraint. Remove the servers you do not want a worker to touch from
+unrestricted`, [Tool sets](#tool-sets)), and so is the lead. On Claude that
+is every built-in tool but `Agent` and `RemoteTrigger`, which ccc denies at
+launch, and every tool of every MCP server Claude Code loads for that spawn:
+the servers and claude.ai connectors of the account ccc picks for it (any
+profile in `[claude] profiles`, or the ambient login) and the `.mcp.json` of
+its `--cwd`. The lead's own session plays no part in a worker's. The
+controls over that MCP reach are `allowed_mcp_servers` (the servers allowed
+to load, `[]` for none) and `disallowed_tools` (MCP tools denied, at any
+grain), at the role's `[roles.<id>]` table or the variant's `[defaults]`
+([Tool sets](#tool-sets)); the shipped variants set neither. Beyond those
+two denied tools, the lead's prompt is the only restraint on a worker.
+Remove the servers you do not want a worker to touch from
 every account it may run under, or give `ccc` only profiles without them,
 and send workers only into directories whose `.mcp.json` you have read. On
 Codex the
@@ -1898,7 +1907,7 @@ exact — no other built-in tool and no MCP tool not named — and drops a name
 it does not know without a word, so the catalogue is where every tool is
 decided once.
 
-The catalogue holds two tables:
+The catalogue holds three tables:
 
 - `[sets.<name>]` — `description` (required: what the set lets an agent do
   and why its tools travel together), `tools` (tool names, may be empty) and
@@ -1908,28 +1917,33 @@ The catalogue holds two tables:
 - `[withheld]` — `<tool> = "<reason>"` for every known built-in tool no set
   grants: the record that it was considered and why no role with a tool list
   gets it.
+- `[denied]` — `<tool> = "<reason>"` for every built-in tool no role holds,
+  unrestricted roles included: `Agent` and `RemoteTrigger`. A tool may be in
+  only one of a set, `[withheld]` and `[denied]`; the table is optional, and
+  a catalogue without it denies nothing.
 
 `harmless` is always offered: every role that allows Claude and has a tool
-list receives it, whether or not it names it. It must exist, include no set and grant at least
+list receives it, whether or not it names it. It grants `Read`, `WebFetch`
+and `WebSearch`: a role that can read a file already reads untrusted text,
+so every role reads the web too. It must exist, include no set and grant at least
 one tool, since ccc reads an empty `tools` list as every tool. The `run` set
 carries `Bash` with `TaskStop` and `Monitor`, so no role can start a
 background process it cannot wait on and stop.
 
-No role with a tool list holds Claude Code's in-session subagent tools —
-`Agent`, `SendMessage` and `ListAgents` — which `[withheld]` records with
-their reasons: ccc neither routes nor audits what they start, and those
-subagents do not appear in `ccc status`. Every role with a tool list spawns
-only through ccc. An unrestricted role holds the subagent tools, and
-everything else, without naming any set. The `web` set grants `WebFetch`
-and `WebSearch`; the spike `experimenter` is the shipped role that names
-it. Every other role with a tool list withholds both.
+No role holds Claude Code's in-session subagent tool `Agent`, which
+`[denied]` records with its reason: ccc neither routes nor audits what it
+starts, and those subagents do not appear in `ccc status`. A role with a
+tool list lacks it because the list omits it; an unrestricted role because
+the build emits the `[denied]` tools as its `disallowed_tools` and ccc
+passes them to Claude as `--disallowed-tools`. `SendMessage` and
+`ListAgents` stay in `[withheld]`, so no role with a tool list holds them.
 
 `toolsets: unrestricted` — the string, in place of a list — opts a role out
 of a tool list: no `tools` key is emitted, and on Claude the role gets every
-built-in tool, including any Claude Code adds later, and every MCP server
-connected to the session. It is a word someone wrote, never an omission; the
-shipped roles that use it are `freeform`'s six workers and the
-`project-burndown*` spike workers. It is accepted at
+built-in tool but the `[denied]` ones, including any Claude Code adds later,
+and every MCP server connected to the session. It is a word someone wrote,
+never an omission; the shipped roles that use it are `freeform`'s lead and
+six workers and the `project-burndown*` spike workers. It is accepted at
 every tier like a list, so a variant can restrict an unrestricted template
 role with a list at `[roles.<id>]`, or the reverse. Beside it, `tools`
 extras are an error naming the role; another string is an error; a
@@ -1951,12 +1965,38 @@ Claude Code tool and every MCP server. A role that excludes Claude drops
 — unknown keys, a blank description, an unknown or cyclic `include`, a tool
 in two places — fails the build, naming the file and the item.
 
-A root without `templates/toolsets.toml` builds as before: `tools` passes
-through unchanged, and `toolsets` is an error.
+`disallowed_tools` — a list, accepted at all three tiers under the same
+precedence — names Claude tools denied at launch: tools the catalogue
+classifies, or MCP patterns at any grain (`mcp__*`, `mcp__<server>`,
+`mcp__<server>__*`, `mcp__<server>__<tool>`). Anything else fails the build,
+naming the role and the entry, since Claude Code ignores a name it does not
+know and the entry would deny nothing. An unrestricted role emits the
+`[denied]` tools in catalogue order, then its own entries; a role with a
+tool list emits its own entries alone, and no key without them — its list
+may name a whole server (`mcp__forgejo`) and the deny one of that server's
+tools, and a deny of a tool its list does not grant is harmless. Duplicates
+are dropped. ccc passes the list as `--disallowed-tools`.
+
+`allowed_mcp_servers` — a list, accepted at the same three tiers — names
+the MCP servers Claude Code may load for the role, where `disallowed_tools`
+takes tool names and patterns. Entries are configured server names
+(letters, digits, `-` and `_`), and anything else fails the build; `[]`
+loads no server, and is emitted as written. ccc passes it as
+`allowedMcpServers` in its `--settings`. Whenever it is set, every
+claude.ai connector is dropped, since a connector's name is not a valid
+entry; some servers skip Claude Code's allowlist check and load anyway,
+which `disallowed_tools: [mcp__*]` covers. The two compose: an allowed
+server's tool can still be denied by name. To allow individual MCP tools
+instead, give the role a tool list naming them
+(`mcp__<server>__<tool>`). Both keys are Claude keys: a role that excludes
+Claude drops them.
+
+A root without `templates/toolsets.toml` builds as before: `tools` and
+`disallowed_tools` pass through unchanged, and `toolsets` is an error.
 
 When Claude Code changes its tools — after every upgrade:
 
-1. Classify every new tool in a set or in `[withheld]`. A harmless one goes
+1. Classify every new tool in a set, in `[withheld]` or in `[denied]`. A harmless one goes
    in `harmless` and reaches every role with that one edit.
 2. Update any renamed tool names.
 3. Run the probe test ([Tests](#tests)), which asks the installed Claude
@@ -1996,9 +2036,11 @@ which` reports `agents config:` on stderr. The `ccc` is the binary
 `AGENTGEN_CCC` names when it is set (a path that is no executable file fails
 the test), and otherwise the one on `PATH`; to test against a ccc checkout
 without installing it, `cargo build` there and point `AGENTGEN_CCC` at
-`target/debug/ccc`. Without a `ccc`, or with one that predates `cache_ttl`
-(0.6.2 and older), that test is skipped, saying which. Set
-`AGENTGEN_REQUIRE_CCC=1` wherever a current `ccc` is expected, and either
+`target/debug/ccc`. For each role carrying `disallowed_tools` it also checks
+that `ccc which --json` reports the emitted list. Without a `ccc`, or with
+one that predates `cache_ttl` (0.6.2 and older) or `disallowed_tools`
+(0.13.0 and older), that test is skipped, saying which. Set
+`AGENTGEN_REQUIRE_CCC=1` wherever a current `ccc` is expected, and any such
 skip becomes a failure instead. The
 `todo-triage` contract test runs the real `allthechanges --json todo query`
 and is skipped when `allthechanges` is not on `PATH`;

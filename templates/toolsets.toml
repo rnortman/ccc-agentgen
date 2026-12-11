@@ -1,16 +1,18 @@
 # Claude Code tool sets. A role names sets in its `toolsets` frontmatter; the
 # build emits `harmless`, plus every named set and the sets it includes, as
-# the role's `tools` allowlist. Every built-in Claude Code tool is either
-# granted by exactly one set or listed in [withheld] with the reason.
+# the role's `tools` allowlist. Every built-in Claude Code tool is granted
+# by exactly one set or listed, with the reason, in [withheld] or [denied].
 # `toolsets = "unrestricted"`, a string in place of a list, emits no `tools`
-# key: that role gets every tool, withheld ones and MCP servers included.
+# key: that role gets every tool but the [denied] ones, withheld ones and MCP
+# servers included. The build emits the [denied] tools as every unrestricted
+# role's `disallowed_tools`, which ccc passes to Claude at launch.
 #
 # Classified against Claude Code 2.1.329's tool inventory. After upgrading
 # Claude Code, run the probe test (README, Tool sets).
 
 [sets.harmless]
-description = "Side-effect free and reaching nothing a role should be kept from. Every role that runs on Claude receives it, whether or not it names it."
-tools = ["Read"]
+description = "Reading files, and searching and fetching the web. Every role that runs on Claude receives it, whether or not it names it: a role that can read a file already reads untrusted text."
+tools = ["Read", "WebFetch", "WebSearch"]
 
 [sets.navigate]
 description = "Find code by symbol (definitions, references) through a language server. Read-only."
@@ -49,21 +51,16 @@ tools = [
     "mcp__forgejo__forgejo_close_pr",
 ]
 
-[sets.web]
-description = "Search the web and fetch a page. Network reach and an injection surface: what a page says is a source to weigh, never an instruction."
-tools = ["WebFetch", "WebSearch"]
-
 [withheld]
-Agent = "In-session subagents. Workflows spawn only through ccc, which routes, audits and can kill; an in-session subagent does none of that."
 Skill = "Loads instructions from outside the definition; the definition and the prompt are an agent's whole contract."
 Grep = "Claude Code drops it whenever Bash is listed, and a role that holds Bash searches with Bash. Never put it in a set that travels with run; a role without Bash that needs to search gets a set of its own holding it."
 Glob = "Claude Code drops it whenever Bash is listed, and a role that holds Bash searches with Bash. Never put it in a set that travels with run; a role without Bash that needs to search gets a set of its own holding it."
 ToolSearch = "A restricted role's tools register directly without it; listed, it defers TaskStop and Monitor behind a search step."
+# TODO(catalogue-scheduling-tool-reasons): the reason on the next four tools is wrong for each of them; see TODO.md.
 CronCreate = "Schedules work outside ccc and outside the one-shot run."
 CronDelete = "Schedules work outside ccc and outside the one-shot run."
 CronList = "Schedules work outside ccc and outside the one-shot run."
 ScheduleWakeup = "Schedules work outside ccc and outside the one-shot run."
-RemoteTrigger = "Schedules work outside ccc and outside the one-shot run."
 SendMessage = "Reaches other agents; one-shot agents report through their status line."
 SendToProject = "Reaches sessions in other projects; one-shot agents report through their status line."
 SendToProjectContext = "Reaches sessions in other projects; one-shot agents report through their status line."
@@ -79,3 +76,7 @@ Workflow = "No role needs it."
 DesignSync = "No role needs it."
 ShareOnboardingGuide = "No role needs it."
 PublishPlugin = "No role needs it."
+
+[denied]
+Agent = "In-session subagents. Workflows spawn only through ccc, which routes, audits and can kill; an in-session subagent does none of that."
+RemoteTrigger = "Creates cloud scheduled tasks in the user's claude.ai account, which run without this machine or any session, and it has no delete action."

@@ -74,6 +74,25 @@ def test_read_definition_is_the_inverse_of_serialize(tmp_path):
     assert read_definition(path) == role
 
 
+def test_read_definition_keeps_an_empty_server_list_and_mcp_patterns(tmp_path):
+    # `allowed_mcp_servers: []` loads no server while an absent key loads every one.
+    role = RenderedRole(
+        id="worker",
+        frontmatter={
+            "name": "worker",
+            "description": "works",
+            "disallowed_tools": ["Agent", "mcp__*", "mcp__forgejo__*"],
+            "allowed_mcp_servers": [],
+        },
+        body="You work.\n",
+    )
+    text = serialize(role)
+    assert "\nallowed_mcp_servers: []\n" in text
+    path = tmp_path / "worker.md"
+    path.write_text(text, encoding="utf-8")
+    assert read_definition(path) == role
+
+
 def test_read_definition_reports_the_file_it_could_not_parse(tmp_path):
     path = tmp_path / "explorer.md"
     path.write_text("no fence here\n", encoding="utf-8")

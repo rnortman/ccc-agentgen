@@ -486,7 +486,7 @@ def _template_frontmatter(role_id: str) -> dict:
 
 
 # The only role templates that opt out of a tool list.
-UNRESTRICTED_TEMPLATES = {"worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"}
+UNRESTRICTED_TEMPLATES = {"lead", "worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable"}
 
 
 def test_every_role_template_declares_toolsets_not_tools():
@@ -508,11 +508,10 @@ def test_every_role_template_declares_toolsets_not_tools():
 # What each shipped built-in set must keep granting, includes counted. A floor,
 # not an exact list: a tool added to a set passes, a tool lost from one fails.
 SET_FLOORS = {
-    "harmless": {"Read"},
+    "harmless": {"Read", "WebFetch", "WebSearch"},
     "write": {"Write"},
     "edit": {"Write", "Edit", "NotebookEdit"},
     "run": {"LSP", "Bash", "TaskStop", "Monitor"},
-    "web": {"WebFetch", "WebSearch"},
 }
 
 

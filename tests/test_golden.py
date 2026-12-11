@@ -7,6 +7,7 @@ and the shipped variant TOMLs rather than a synthetic role set.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -21,6 +22,7 @@ from agentgen.deploy import deploy
 from agentgen.emit import MARKER_NAME, read_build
 from agentgen.model import HARNESS_KEYS, Variant, load_variant
 from agentgen.render import make_environment
+from agentgen.toolsets import load_catalogue
 from conftest import (
     DEFAULT_CHECK,
     DEFAULTS_RULE,
@@ -1931,7 +1933,7 @@ def _claude_roles(builds):
 # The Claude roles that hold every tool: `toolsets: unrestricted`, no `tools` key.
 UNRESTRICTED_ROLES = {
     f"{FREEFORM_STEM}/{role_id}"
-    for role_id in ("worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable")
+    for role_id in ("lead", "worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "worker-fable")
 } | {
     f"{stem}/{role_id}"
     for stem in (PROJECT_STEM, PROJECT_AUTO_STEM)
@@ -1964,36 +1966,81 @@ def test_every_claude_role_reads_and_has_a_tool_list(builds):
     assert unrestricted == UNRESTRICTED_ROLES
 
 
-def test_experimenter_holds_the_run_and_web_sets(builds):
-    """The experimenter holds the shell and the web tools, never `Agent`;
-    no other role with a tool list holds a web tool.
+def test_every_role_with_a_tool_list_holds_the_web_tools(builds):
+    """Every Claude role with a tool list holds `WebFetch` and `WebSearch`;
+    the experimenter also holds the shell, and never `Agent`.
     """
     web = {"WebFetch", "WebSearch"}
-    seen = 0
-    for build in builds.values():
-        if "experimenter" in build.by_id:
-            seen += 1
-            tools = set(build.by_id["experimenter"].frontmatter["tools"])
-            assert {"Bash", "TaskStop", "Monitor"} | web <= tools, build.stem
-            assert "Agent" not in tools, build.stem
-    assert seen
-    for where, front in _claude_roles(builds):
-        if "tools" not in front or where.endswith("/experimenter"):
-            continue
-        assert web & set(front["tools"]) == set(), where
-
-
-def test_no_role_names_the_agent_tools(builds):
-    """No role with a tool list holds the in-session subagent tools; an
-    unrestricted role holds them without naming any.
-    """
-    agent_tools = {"Agent", "SendMessage", "ListAgents"}
     seen = 0
     for where, front in _claude_roles(builds):
         if "tools" not in front:
             continue
         seen += 1
+        assert web <= set(front["tools"]), where
+    assert seen
+    seen = 0
+    for build in builds.values():
+        if "experimenter" in build.by_id:
+            seen += 1
+            tools = set(build.by_id["experimenter"].frontmatter["tools"])
+            assert {"Bash", "TaskStop", "Monitor"} <= tools, build.stem
+            assert "Agent" not in tools, build.stem
+    assert seen
+
+
+def test_unrestricted_roles_are_denied_the_denied_tools(builds):
+    """Every unrestricted Claude role emits the catalogue's `[denied]` tools as
+    `disallowed_tools`; no role with a tool list emits the key, and no shipped
+    role emits `allowed_mcp_servers`.
+    """
+    seen = 0
+    for where, front in _claude_roles(builds):
+        assert "allowed_mcp_servers" not in front, where
+        if "tools" in front:
+            assert "disallowed_tools" not in front, where
+            continue
+        seen += 1
+        assert front["disallowed_tools"] == ["Agent", "RemoteTrigger"], where
+    assert seen == len(UNRESTRICTED_ROLES)
+
+
+def test_no_role_names_the_agent_tools(builds):
+    """No role with a tool list holds the in-session subagent tools; an
+    unrestricted role is denied `Agent` and holds `SendMessage` and
+    `ListAgents`.
+    """
+    agent_tools = {"Agent", "SendMessage", "ListAgents"}
+    seen = 0
+    for where, front in _claude_roles(builds):
+        if "tools" not in front:
+            assert "Agent" in front["disallowed_tools"], where
+            assert not {"SendMessage", "ListAgents"} & set(front["disallowed_tools"]), where
+            continue
+        seen += 1
         assert agent_tools & set(front["tools"]) == set(), where
+    assert seen
+
+
+def test_worker_reach_bullets_name_every_denied_tool(builds):
+    denied = load_catalogue(TEMPLATES).denied
+    assert denied
+    seen = 0
+    for build in builds.values():
+        for role_id, start, end in (
+            ("lead", "worker holds every tool its harness offers", "so say what it must not touch"),
+            ("experimenter", "Every worker is unrestricted.", "(**The brief**)"),
+        ):
+            role = build.by_id.get(role_id)
+            if role is None:
+                continue
+            for harness in role.harnesses:
+                flat = " ".join(role.body_for(harness).split())
+                if start not in flat:
+                    continue
+                seen += 1
+                bullet = flat[flat.index(start) : flat.index(end, flat.index(start))]
+                for tool in denied:
+                    assert f"`{tool}`" in bullet, f"{build.stem}/{role_id}/{harness}: {tool}"
     assert seen
 
 
@@ -2064,12 +2111,16 @@ def test_experimenter_directs_ccc_launches(builds):
             assert ("this rule is the only thing that keeps you off it" in section) == (harness == "codex"), where
             assert "to launch any subagent of its own through `ccc` only" in section, where
             assert (
-                "It asks the subagent to stop every process it started and to delete every scheduled task or"
-                " trigger it created before it returns, and to name in its return any detached process it"
-                " could not stop or scheduled task or trigger it could not delete, with the tool and name"
-                " that stop or delete it." in section
+                "It asks the subagent to stop every process it started before it returns, and to name in"
+                " its return any detached process it could not stop, with the tool and name that stop it."
+                in section
             ), where
-            assert "on either harness the brief is the only restraint" in section, where
+            assert "scheduled task" not in flat, where
+            assert "on either harness the brief is the only restraint" not in flat, where
+            assert (
+                "on Claude a worker does not hold its harness's subagent tool; on Codex the brief is the"
+                " only restraint." in section
+            ), where
             assert "to use no MCP server, connected service or web tool" not in flat, where
             assert "**Launches in the log.**" in section, where
             assert "before issuing another launch of the same type, read `ccc status` and add the new invocation's id" in section, where
@@ -2155,15 +2206,7 @@ def test_experimenter_steps_point_at_subagents(builds):
             assert "A `ccc run` or `ccc resume` still running in your shell tool is waited for and its reply routed" in step8, where
             assert step8.index("waited for") < step8.index("otherwise `ESCALATE`"), where
             assert "each detached process a worker's return named with the tool and name it gave" in step8, where
-            assert (
-                "A scheduled task or trigger a worker's return named as left behind is recorded in the log"
-                " and under the report's **Open**, with the tool and name it gave" in step8
-            ), where
-            assert (
-                "record in the log what was stopped; the report is final, and you reply,"
-                " only once none is running and the scratch dir is removed (**Subagents**)."
-                " A scheduled task or trigger" in step8
-            ), where
+            assert "scheduled task" not in step8, where
             assert "The report's **What was built** is checked against what this step leaves" in step8, where
             assert "the scratch dir is removed (**Subagents**)" in step8, where
             assert (
@@ -2334,7 +2377,12 @@ def test_commentator_cannot_reach_the_code(builds):
     for build in builds.values():
         if "commentator" in build.by_id:
             seen += 1
-            assert build.by_id["commentator"].frontmatter["tools"] == ["Read", "Write"], build.stem
+            assert build.by_id["commentator"].frontmatter["tools"] == [
+                "Read",
+                "WebFetch",
+                "WebSearch",
+                "Write",
+            ], build.stem
     assert seen
 
 
@@ -2479,12 +2527,14 @@ def test_cache_ttl_per_role(built: Build):
 
 
 def _ccc_which(
-    role_id: str, env: dict[str, str], harness: str | None = None
+    role_id: str, env: dict[str, str], harness: str | None = None, json_output: bool = False
 ) -> subprocess.CompletedProcess:
     assert CCC_BINARY is not None
     command = [CCC_BINARY, "which", role_id]
     if harness is not None:
         command.extend(["--harness", harness])
+    if json_output:
+        command.append("--json")
     result = subprocess.run(
         command,
         env=env,
@@ -2494,7 +2544,9 @@ def _ccc_which(
         timeout=30,
     )
     _assert_current_ccc(result, role_id)
-    _assert_ccc_knows_cache_ttl(result, role_id)
+    if not json_output:
+        _assert_ccc_knows_cache_ttl(result, role_id)
+    _assert_ccc_knows_disallowed_tools(result, role_id)
     return result
 
 
@@ -2522,14 +2574,30 @@ def _assert_ccc_knows_cache_ttl(result: subprocess.CompletedProcess, role_id: st
     unreported = result.returncode == 0 and not (
         lines and any(pair.startswith("cache_ttl=") for pair in lines[0].split())
     )
-    if not (refused or unreported):
-        return
+    if refused or unreported:
+        _fail_or_skip_older_ccc(result, role_id, CCC_PREDATES_CACHE_TTL)
+
+
+CCC_PREDATES_DISALLOWED_TOOLS = (
+    "ccc predates `disallowed_tools`: install a ccc newer than 0.13.0, or name one in AGENTGEN_CCC"
+)
+
+
+def _assert_ccc_knows_disallowed_tools(result: subprocess.CompletedProcess, role_id: str) -> None:
+    # An older ccc refuses every definition carrying the key.
+    if result.returncode == 2 and "unknown field `disallowed_tools`" in result.stderr:
+        _fail_or_skip_older_ccc(result, role_id, CCC_PREDATES_DISALLOWED_TOOLS)
+
+
+def _fail_or_skip_older_ccc(
+    result: subprocess.CompletedProcess, role_id: str, message: str
+) -> None:
     if REQUIRE_CCC:
         pytest.fail(
-            f"{role_id}: {CCC_PREDATES_CACHE_TTL}\n"
+            f"{role_id}: {message}\n"
             f"ccc which stdout:\n{result.stdout}\nccc which stderr:\n{result.stderr}"
         )
-    pytest.skip(CCC_PREDATES_CACHE_TTL)
+    pytest.skip(message)
 
 
 def _which_fields(result: subprocess.CompletedProcess) -> dict[str, str]:
@@ -2599,6 +2667,11 @@ def test_ccc_resolves_every_emitted_type(built: Build, tmp_path_factory):
             assert fields["agent"] == role.id
             assert fields["harness"] == "claude", role.id
             assert fields["cache_ttl"] == role.frontmatter.get("cache_ttl", "-"), role.id
+            if "disallowed_tools" in role.frontmatter:
+                done = _ccc_which(role.id, env, "claude", json_output=True)
+                assert done.returncode == 0, f"{role.id}: {done.stderr.strip()}"
+                reported = json.loads(done.stdout)
+                assert reported["disallowed_tools"] == role.frontmatter["disallowed_tools"], role.id
         else:
             assert done.returncode == 2, role.id
             assert "rejects harness claude" in done.stderr, role.id
@@ -6982,8 +7055,8 @@ def test_freeform_models_follow_the_menu(builds):
     for role_id, (model, codex_model) in expected.items():
         front = by_id[role_id].frontmatter
         assert (front["model"], front["codex_model"]) == (model, codex_model), role_id
-    assert by_id["lead"].frontmatter["tools"]
-    assert "Agent" not in by_id["lead"].frontmatter["tools"]
+    assert "tools" not in by_id["lead"].frontmatter
+    assert by_id["lead"].frontmatter["disallowed_tools"] == ["Agent", "RemoteTrigger"]
 
 
 def test_freeform_model_workers_are_the_worker_pinned_to_claude(builds):

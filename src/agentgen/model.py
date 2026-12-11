@@ -32,7 +32,15 @@ VARIANT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 HARNESSES = ("claude", "codex")
 # The keys each harness reads; a harness the policy excludes loses them.
 HARNESS_KEYS = {
-    "claude": ("model", "effort", "cache_ttl", "tools", "toolsets"),
+    "claude": (
+        "model",
+        "effort",
+        "cache_ttl",
+        "tools",
+        "disallowed_tools",
+        "allowed_mcp_servers",
+        "toolsets",
+    ),
     "codex": ("codex_model", "codex_effort", "codex_sandbox"),
 }
 
@@ -44,6 +52,8 @@ CCC_KEYS = (
     "effort",
     "cache_ttl",
     "tools",
+    "disallowed_tools",
+    "allowed_mcp_servers",
     "harness",
     "codex_model",
     "codex_effort",
@@ -56,6 +66,14 @@ CCC_KEYS = (
 ROLE_TEMPLATE_KEYS = tuple(k for k in CCC_KEYS if k != "name") + ("toolsets",)
 
 VARIANT_TABLES = ("defaults", "vars", "roles")
+
+# A `disallowed_tools` MCP entry: every MCP tool, a server, every tool of a
+# server, or one tool.
+MCP_DENY_RE = re.compile(r"^mcp__(\*|[A-Za-z0-9_-]+(__([A-Za-z0-9_-]+|\*))?)$")
+# An `allowed_mcp_servers` entry: the form Claude Code accepts as a
+# `serverName` in `allowedMcpServers`. ccc's README documents that ccc refuses
+# any other entry; this check reports it at build time instead.
+MCP_SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 @dataclass(frozen=True)
@@ -238,6 +256,8 @@ def merge_frontmatter(
 
 
 def _resolve_tools(role_id: str, merged: dict[str, Any], catalogue: Catalogue | None) -> None:
+    if "allowed_mcp_servers" in merged:
+        _check_allowed_mcp_servers(role_id, merged["allowed_mcp_servers"])
     if catalogue is None:
         if "toolsets" in merged:
             raise AgentGenError(
@@ -245,6 +265,7 @@ def _resolve_tools(role_id: str, merged: dict[str, Any], catalogue: Catalogue | 
                 f"and there is no templates/{CATALOGUE_NAME}"
             )
         return
+    own_denied = _disallowed_entries(role_id, merged.pop("disallowed_tools", None), catalogue)
     if "toolsets" not in merged and "tools" not in merged:
         raise AgentGenError(
             f"role {role_id}: a role with no tool list gets every Claude Code tool "
@@ -258,6 +279,7 @@ def _resolve_tools(role_id: str, merged: dict[str, Any], catalogue: Catalogue | 
                 "every tool; drop `tools`"
             )
         del merged["toolsets"]
+        _set_disallowed(merged, [*catalogue.denied, *own_denied])
         return
     if isinstance(toolsets, str):
         raise AgentGenError(
@@ -265,3 +287,45 @@ def _resolve_tools(role_id: str, merged: dict[str, Any], catalogue: Catalogue | 
             f"string `{UNRESTRICTED}`, not {toolsets!r}"
         )
     merged["tools"] = catalogue.resolve(role_id, merged.pop("toolsets", None), merged.get("tools"))
+    _set_disallowed(merged, own_denied)
+
+
+def _disallowed_entries(role_id: str, value: Any, catalogue: Catalogue) -> list[str]:
+    """A role's own `disallowed_tools`, each a classified tool or an MCP pattern."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise AgentGenError(
+            f"role {role_id}: `disallowed_tools` must be a list of non-empty strings, not {value!r}"
+        )
+    for entry in value:
+        if not catalogue.classifies(entry) and not MCP_DENY_RE.match(entry):
+            raise AgentGenError(
+                f"role {role_id}: `disallowed_tools` entry {entry!r} is neither a tool "
+                f"classified in {catalogue.path} nor an MCP pattern (`mcp__*`, "
+                "`mcp__<server>`, `mcp__<server>__*`, `mcp__<server>__<tool>`); "
+                "Claude Code ignores unknown names, so it would deny nothing"
+            )
+    return value
+
+
+def _set_disallowed(merged: dict[str, Any], entries: list[str]) -> None:
+    """Emit `entries`, duplicates dropped, as `disallowed_tools`; no key when empty."""
+    unique = list(dict.fromkeys(entries))
+    if unique:
+        merged["disallowed_tools"] = unique
+
+
+def _check_allowed_mcp_servers(role_id: str, value: Any) -> None:
+    """`allowed_mcp_servers` is a list, possibly empty, of MCP server names."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise AgentGenError(
+            f"role {role_id}: `allowed_mcp_servers` must be a list of MCP server names, "
+            f"not {value!r}"
+        )
+    for entry in value:
+        if not MCP_SERVER_NAME_RE.match(entry):
+            raise AgentGenError(
+                f"role {role_id}: `allowed_mcp_servers` entry {entry!r} is not a server "
+                "name: letters, digits, `-` and `_` only"
+            )

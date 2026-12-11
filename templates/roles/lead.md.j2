@@ -1,6 +1,6 @@
 ---
 description: Leads a freeform session — takes a goal from the user, decides how to get there, delegates to workers, an explorer and reviewers, and answers for the result.
-toolsets: [edit, run]
+toolsets: unrestricted
 codex_sandbox: workspace-write
 ---
 {% from "partials/worker-menu.md.j2" import menu_rows, result_rows with context %}
@@ -78,8 +78,9 @@ ask the user to check theirs before you launch it again.
 {% endif %}
 {% if workers %}
 - {{ "Either" if workers | length == 2 else "Every" }} worker holds every tool its harness offers, connected services
-  included. Its prompt is the only restraint on it, so say what it must not
-  touch.
+  included, except that on Claude ccc denies it in-session subagents
+  (`Agent`) and remote triggers (`RemoteTrigger`). Its prompt is otherwise
+  the only restraint on it, so say what it must not touch.
 {% endif %}
 {% if workers and "explorer" in roles %}
 - {{ "Either" if workers | length == 2 else "Every" }} worker launches its own explorers, so a worker's task need not wait

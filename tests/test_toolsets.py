@@ -45,8 +45,12 @@ description = "Forge tools."
 tools = ["mcp__forge__open_pr"]
 
 [withheld]
-Agent = "Spawn through ccc."
+Skill = "Loads outside instructions."
 Grep = "Dropped beside Bash."
+
+[denied]
+Agent = "Spawn through ccc."
+RemoteTrigger = "Outlasts the run."
 """
 
 
@@ -70,16 +74,20 @@ def test_absent_catalogue_loads_as_none(root):
 def test_catalogue_keeps_file_order_and_withheld_reasons(root):
     catalogue = load(root)
     assert [s.name for s in catalogue.sets] == ["harmless", "navigate", "write", "edit", "run", "forge"]
-    assert catalogue.withheld == {"Agent": "Spawn through ccc.", "Grep": "Dropped beside Bash."}
+    assert catalogue.withheld == {"Skill": "Loads outside instructions.", "Grep": "Dropped beside Bash."}
+    assert catalogue.denied == {"Agent": "Spawn through ccc.", "RemoteTrigger": "Outlasts the run."}
+    assert list(catalogue.denied) == ["Agent", "RemoteTrigger"]
     assert catalogue.path == root.templates / "toolsets.toml"
 
 
-def test_catalogue_classifies_set_and_withheld_tools(root):
+def test_catalogue_classifies_set_withheld_and_denied_tools(root):
     catalogue = load(root)
     assert catalogue.granting_set("Edit") == "edit"
     assert catalogue.granting_set("Grep") is None
     assert catalogue.classifies("Monitor")
+    assert catalogue.classifies("Skill")
     assert catalogue.classifies("Agent")
+    assert catalogue.granting_set("Agent") is None
     assert not catalogue.classifies("Bassh")
     assert not catalogue.classifies("mcp__other__tool")
 
@@ -115,6 +123,14 @@ HARMLESS = '[sets.harmless]\ndescription = "h"\ntools = ["Read"]\n'
         (HARMLESS + "[withheld]\nRead = \"no\"\n", r"\[withheld\]: tool `Read` is granted by \[sets.harmless\]"),
         (HARMLESS + "[withheld]\nAgent = \"\"\n", r"\[withheld\]: `Agent` needs a non-empty reason"),
         (HARMLESS + "[withheld]\nAgent = 1\n", r"\[withheld\]: `Agent` needs a non-empty reason"),
+        ("denied = 3\n" + HARMLESS, "`denied` must be a table"),
+        (HARMLESS + "[denied]\nAgent = \"\"\n", r"\[denied\]: `Agent` needs a non-empty reason"),
+        (HARMLESS + "[denied]\nAgent = \" \"\n", r"\[denied\]: `Agent` needs a non-empty reason"),
+        (HARMLESS + "[denied]\nRead = \"no\"\n", r"\[denied\]: tool `Read` is granted by \[sets.harmless\]"),
+        (
+            HARMLESS + "[withheld]\nAgent = \"w\"\n[denied]\nAgent = \"d\"\n",
+            r"\[denied\]: tool `Agent` is also listed in \[withheld\]",
+        ),
         (HARMLESS + "[sets.run]\ndescription = \"r\"\ntools = [\"Bash\", \"Bash\"]\n", r"`tools` lists Bash more than once"),
         (
             HARMLESS + "[sets.w]\ndescription = \"w\"\n[sets.run]\ndescription = \"r\"\ninclude = [\"w\", \"w\"]\n",
@@ -160,12 +176,12 @@ def test_resolve_follows_includes_in_catalogue_order(root):
 
 def test_resolve_drops_duplicates(root):
     catalogue = load(root)
-    assert catalogue.resolve("r", ["edit", "write", "edit", "harmless"], ["Agent", "Agent"]) == [
+    assert catalogue.resolve("r", ["edit", "write", "edit", "harmless"], ["Skill", "Skill"]) == [
         "Read",
         "Write",
         "Edit",
         "NotebookEdit",
-        "Agent",
+        "Skill",
     ]
 
 
@@ -183,13 +199,25 @@ def test_include_diamond_loads_and_resolves_each_tool_once(root):
 
 def test_resolve_appends_extras_in_given_order(root):
     catalogue = load(root)
-    assert catalogue.resolve("r", ["write"], ["mcp__other__tool", "Grep", "Agent"]) == [
+    assert catalogue.resolve("r", ["write"], ["mcp__other__tool", "Grep", "Skill"]) == [
         "Read",
         "Write",
         "mcp__other__tool",
         "Grep",
-        "Agent",
+        "Skill",
     ]
+
+
+@pytest.mark.parametrize("extra", ["Agent", "RemoteTrigger"])
+def test_resolve_rejects_a_denied_extra(root, extra):
+    with pytest.raises(AgentGenError, match=rf"role r: `{extra}` is denied to every role in \[denied\]"):
+        load(root).resolve("r", ["write"], [extra])
+
+
+def test_catalogue_without_denied_denies_nothing(root):
+    catalogue = load(root, HARMLESS + "[withheld]\nAgent = \"w\"\n")
+    assert catalogue.denied == {}
+    assert catalogue.resolve("r", [], ["Agent"]) == ["Read", "Agent"]
 
 
 @pytest.mark.parametrize(
@@ -219,21 +247,31 @@ def test_resolve_rejects_an_unknown_set(root):
         load(root).resolve("r", ["runn"], None)
 
 
-@pytest.mark.parametrize("tool", ["Agent", "SendMessage", "ListAgents"])
-def test_shipped_catalogue_withholds_the_agent_tools(tool):
+def test_shipped_catalogue_denies_agent_and_withholds_the_messaging_tools():
     catalogue = load_catalogue(TEMPLATES)
     assert catalogue is not None
-    assert catalogue.granting_set(tool) is None
-    assert tool in catalogue.withheld
+    assert "Agent" in catalogue.denied
+    for tool in ("SendMessage", "ListAgents"):
+        assert tool in catalogue.withheld, tool
+    for tool in ("Agent", "SendMessage", "ListAgents"):
+        assert catalogue.granting_set(tool) is None, tool
     assert "subagents" not in {s.name for s in catalogue.sets}
+
+
+def test_shipped_catalogue_denies_remote_trigger():
+    catalogue = load_catalogue(TEMPLATES)
+    assert catalogue is not None
+    assert list(catalogue.denied) == ["Agent", "RemoteTrigger"]
+    assert "RemoteTrigger" not in catalogue.withheld
 
 
 @pytest.mark.parametrize("tool", ["WebFetch", "WebSearch"])
 def test_shipped_catalogue_grants_the_web_tools_from_one_set(tool):
     catalogue = load_catalogue(TEMPLATES)
     assert catalogue is not None
-    assert catalogue.granting_set(tool) == "web"
+    assert catalogue.granting_set(tool) == "harmless"
     assert tool not in catalogue.withheld
+    assert "web" not in {s.name for s in catalogue.sets}
 
 
 @pytest.mark.parametrize("value", ["run", [3], [""], {"run": True}])
@@ -257,16 +295,20 @@ probe = pytest.mark.skipif(not PROBE, reason="set AGENTGEN_PROBE_CLAUDE=1 to pro
 REGISTRY_NAMES = {"Task": "Agent"}
 
 
-def _registered_tools(tmp_path: Path, tools: list[str] | None) -> list[str]:
-    """The tools Claude Code registers for a probe agent given `tools`."""
+def _registered_tools(
+    tmp_path: Path, tools: list[str] | None, disallowed: list[str] | None = None
+) -> list[str]:
+    """The tools Claude Code registers for a probe agent given `tools`, launched
+    with `disallowed` as `--disallowed-tools` as ccc passes it."""
     claude = shutil.which("claude")
     assert claude, "AGENTGEN_PROBE_CLAUDE=1 but `claude` is not on PATH"
     agent: dict = {"description": "Tool-set probe.", "prompt": "Reply ok."}
     if tools is not None:
         agent["tools"] = tools
+    deny = [f"--disallowed-tools={','.join(disallowed)}"] if disallowed else []
     result = subprocess.run(
         [claude, "-p", "--output-format", "stream-json", "--verbose", "--model", "haiku",
-         "--agents", json.dumps({"probe": agent}), "--agent", "probe", "Reply ok."],
+         "--agents", json.dumps({"probe": agent}), "--agent", "probe", *deny, "Reply ok."],
         cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300,
     )
     for line in result.stdout.splitlines():
@@ -308,3 +350,11 @@ def test_probe_every_emitted_tool_list_registers_in_full(tmp_path):
         registered = _registered_tools(tmp_path, tools)
         missing = [tool for tool in tools if tool not in registered]
         assert missing == [], f"Claude Code dropped {missing} from {tools}"
+
+
+@probe
+def test_probe_an_unrestricted_role_registers_no_denied_tool(tmp_path):
+    catalogue = load_catalogue(TEMPLATES)
+    assert catalogue is not None
+    registered = _registered_tools(tmp_path, None, list(catalogue.denied))
+    assert [tool for tool in catalogue.denied if tool in registered] == []

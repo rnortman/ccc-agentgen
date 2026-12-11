@@ -1,4 +1,5 @@
-"""The tool-set catalogue: named Claude Code tool sets and the tools no set grants."""
+"""The tool-set catalogue: named Claude Code tool sets, the tools no set grants,
+and the tools denied to every role."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from .model import CATALOGUE_NAME, ROLE_ID_RE, UNRESTRICTED
 HARMLESS = "harmless"
 
 # The top-level tables a catalogue may contain.
-CATALOGUE_KEYS = ("sets", "withheld")
+CATALOGUE_KEYS = ("sets", "withheld", "denied")
 # The keys a `[sets.<name>]` table may set.
 SET_KEYS = ("description", "tools", "include")
 
@@ -35,13 +36,14 @@ class ToolSet:
 
 @dataclass(frozen=True)
 class Catalogue:
-    """Tool sets in file order, the withheld tools with their reasons, and
-    each set-granted tool's granting set."""
+    """Tool sets in file order, the withheld and the denied tools with their
+    reasons, and each set-granted tool's granting set."""
 
     path: Path
     sets: tuple[ToolSet, ...]
     withheld: dict[str, str]
     granted_by: dict[str, str]
+    denied: dict[str, str]
 
     def _set(self, name: str) -> ToolSet | None:
         return next((s for s in self.sets if s.name == name), None)
@@ -51,8 +53,8 @@ class Catalogue:
         return self.granted_by.get(tool)
 
     def classifies(self, tool: str) -> bool:
-        """Whether a set grants `tool` or `[withheld]` lists it."""
-        return tool in self.granted_by or tool in self.withheld
+        """Whether a set grants `tool` or `[withheld]` or `[denied]` lists it."""
+        return tool in self.granted_by or tool in self.withheld or tool in self.denied
 
     def closure(self, names: list[str]) -> set[str]:
         """The named sets plus everything they include, transitively.
@@ -87,6 +89,10 @@ class Catalogue:
                     f"known: {', '.join(s.name for s in self.sets)}"
                 )
         for tool in extra_names:
+            if tool in self.denied:
+                raise AgentGenError(
+                    f"{where}: `{tool}` is denied to every role in [denied] of {self.path}"
+                )
             granting = self.granting_set(tool)
             if granting is not None:
                 raise AgentGenError(
@@ -135,10 +141,13 @@ def load_catalogue(templates_dir: Path) -> Catalogue | None:
         raise fail(f"unknown top-level key(s): {', '.join(unknown)}; allowed: {', '.join(CATALOGUE_KEYS)}")
     raw_sets = data.get("sets", {})
     raw_withheld = data.get("withheld", {})
+    raw_denied = data.get("denied", {})
     if not isinstance(raw_sets, dict):
         raise fail("`sets` must be a table")
     if not isinstance(raw_withheld, dict):
         raise fail("`withheld` must be a table")
+    if not isinstance(raw_denied, dict):
+        raise fail("`denied` must be a table")
 
     owner: dict[str, str] = {}
     sets: list[ToolSet] = []
@@ -182,6 +191,16 @@ def load_catalogue(templates_dir: Path) -> Catalogue | None:
             raise fail(f"[withheld]: tool `{tool}` is granted by [sets.{owner[tool]}]")
         withheld[tool] = reason
 
+    denied: dict[str, str] = {}
+    for tool, reason in raw_denied.items():
+        if not isinstance(reason, str) or not reason.strip():
+            raise fail(f"[denied]: `{tool}` needs a non-empty reason string")
+        if tool in owner:
+            raise fail(f"[denied]: tool `{tool}` is granted by [sets.{owner[tool]}]")
+        if tool in withheld:
+            raise fail(f"[denied]: tool `{tool}` is also listed in [withheld]")
+        denied[tool] = reason
+
     names = {s.name for s in sets}
     for toolset in sets:
         for included in toolset.include:
@@ -199,7 +218,9 @@ def load_catalogue(templates_dir: Path) -> Catalogue | None:
             f"[sets.{HARMLESS}] must grant at least one tool; ccc reads an empty "
             "`tools` list as every tool"
         )
-    return Catalogue(path=path, sets=tuple(sets), withheld=withheld, granted_by=owner)
+    return Catalogue(
+        path=path, sets=tuple(sets), withheld=withheld, granted_by=owner, denied=denied
+    )
 
 
 def _reject_cycles(sets: list[ToolSet], fail: Any) -> None:

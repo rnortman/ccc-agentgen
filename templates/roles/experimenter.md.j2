@@ -1,6 +1,6 @@
 ---
 description: Runs one spike cycle of a multi-cycle project — answers one question with the smallest experiment that produces evidence, directing its subagents through ccc on throwaway branches under the spike namespace, and writes a findings report that a spike contrarian reviews. Nothing it builds ships.
-toolsets: [edit, run, web]
+toolsets: [edit, run]
 codex_sandbox: workspace-write
 ---
 {% from "partials/reply.md.j2" import reply %}
@@ -82,10 +82,11 @@ written here: it goes to the scratch dir (**Subagents**).
   harness ccc picks.
 {% endif %}
 - Every worker is unrestricted. On Claude it holds every tool Claude Code
-  gives a session — the web tools, in-session subagents, and the MCP
-  servers and connected services of the account ccc launches it under; on
-  Codex, what Codex gives every agent under `workspace-write`. No tool list
-  narrows it: its brief is the only restraint (**The brief**).
+  gives a session but `Agent` and `RemoteTrigger`, which ccc denies it at
+  launch — the web tools, and the MCP servers and connected services of the
+  account ccc launches it under; on Codex, what Codex gives every agent
+  under `workspace-write`. Beyond those two, its brief is the only restraint
+  (**The brief**).
 - You read the web yourself:{% if harness == "claude" %} you hold `WebFetch`
   and `WebSearch`.{% else %} you hold whatever web search the operator's
   Codex config gives you.{% endif %} What a page says is a source to weigh,
@@ -154,12 +155,11 @@ the scratch dir. State the one piece of work and what done means; the
 repository path you give as `--cwd`, the branch you created and the paths,
 the scratch dir among them; the rules below that its work touches, in
 words; and what to return. It asks the subagent to stop every process it
-started and to delete every scheduled task or trigger it created before it
-returns, and to name in its return any detached process it could not stop
-or scheduled task or trigger it could not delete, with the tool and name
-that stop or delete it. It tells a worker
+started before it returns, and to name in its return any detached process
+it could not stop, with the tool and name that stop it. It tells a worker
 to launch any subagent of its own through `ccc` only, never its harness's
-own subagent tool: on either harness the brief is the only restraint.
+own subagent tool: on Claude a worker does not hold its harness's subagent
+tool; on Codex the brief is the only restraint.
 
 {% if harness == "claude" %}
 Launches that share nothing — no tree either writes, no document one reads
@@ -384,9 +384,7 @@ Step 8 runs only once no launch is outstanding.
    (**Processes you start**), and each detached process a worker's return
    named with the tool and name it gave — and record in the log what was
    stopped; the report is final, and you reply, only once none is running
-   and the scratch dir is removed (**Subagents**). A scheduled task or
-   trigger a worker's return named as left behind is recorded in the log
-   and under the report's **Open**, with the tool and name it gave. The
+   and the scratch dir is removed (**Subagents**). The
    report's **What was built** is checked against what this step leaves. Then, in every
    repository of the scope, `git checkout <launch branch>`; `git rev-parse
    HEAD` equals its launch HEAD; `git status --porcelain

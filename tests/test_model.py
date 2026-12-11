@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -326,6 +327,11 @@ tools = ["Bash", "TaskStop"]
 
 [withheld]
 Agent = "spawn through ccc"
+Skill = "loads outside instructions"
+
+[denied]
+RemoteTrigger = "outlasts the run"
+CronCreate = "schedules outside the run"
 """
 
 
@@ -415,6 +421,174 @@ def test_merge_rejects_another_toolsets_string(root, value):
 def test_merge_without_catalogue_rejects_unrestricted():
     with pytest.raises(AgentGenError, match="role worker: `toolsets` needs a tool-set catalogue"):
         merge_frontmatter("worker", {"description": "d", "toolsets": "unrestricted"}, {}, {})
+
+
+TIERS = ("template", "defaults", "overrides")
+
+
+def _merge_tiers(root, role_id: str, base: dict, tier: str, extra: dict, catalogue=True):
+    tiers: dict[str, dict] = {"template": {"description": "d", **base}, "defaults": {}, "overrides": {}}
+    tiers[tier].update(extra)
+    return merge_frontmatter(
+        role_id,
+        tiers["template"],
+        tiers["defaults"],
+        tiers["overrides"],
+        _catalogue(root) if catalogue else None,
+    )
+
+
+@pytest.mark.parametrize("tier", TIERS)
+def test_merge_unrestricted_emits_denied_then_its_own_entries(root, tier):
+    merged = _merge_tiers(
+        root,
+        "worker",
+        {"toolsets": "unrestricted"},
+        tier,
+        {"disallowed_tools": ["mcp__forgejo", "CronCreate", "Agent", "mcp__forgejo"]},
+    )
+    assert merged["disallowed_tools"] == ["RemoteTrigger", "CronCreate", "mcp__forgejo", "Agent"]
+    assert "tools" not in merged
+
+
+def test_merge_unrestricted_emits_the_denied_tools_alone(root):
+    merged = merge_frontmatter(
+        "worker", {"description": "d", "toolsets": "unrestricted"}, {}, {}, _catalogue(root)
+    )
+    assert merged["disallowed_tools"] == ["RemoteTrigger", "CronCreate"]
+
+
+def test_merge_unrestricted_without_denied_emits_no_key(root):
+    (root.templates / "toolsets.toml").write_text(
+        '[sets.harmless]\ndescription = "h"\ntools = ["Read"]\n', encoding="utf-8"
+    )
+    catalogue = load_catalogue(root.templates)
+    merged = merge_frontmatter(
+        "worker", {"description": "d", "toolsets": "unrestricted"}, {}, {}, catalogue
+    )
+    assert "disallowed_tools" not in merged
+
+
+@pytest.mark.parametrize("tier", TIERS)
+def test_merge_a_tool_list_role_emits_only_its_own_entries(root, tier):
+    merged = _merge_tiers(
+        root,
+        "explorer",
+        {"toolsets": ["write"]},
+        tier,
+        {"disallowed_tools": ["mcp__forgejo__close_pr", "Write", "Write"]},
+    )
+    assert merged["tools"] == ["Read", "Write"]
+    assert merged["disallowed_tools"] == ["mcp__forgejo__close_pr", "Write"]
+
+
+def test_merge_a_tool_list_role_without_entries_emits_no_key(root):
+    merged = merge_frontmatter(
+        "explorer", {"description": "d", "toolsets": ["write"]}, {}, {}, _catalogue(root)
+    )
+    assert "disallowed_tools" not in merged
+
+
+def test_merge_a_later_tier_replaces_disallowed_tools(root):
+    merged = merge_frontmatter(
+        "worker",
+        {"description": "d", "toolsets": "unrestricted", "disallowed_tools": ["Skill"]},
+        {"disallowed_tools": ["Bash"]},
+        {},
+        _catalogue(root),
+    )
+    assert merged["disallowed_tools"] == ["RemoteTrigger", "CronCreate", "Bash"]
+
+
+@pytest.mark.parametrize(
+    "entry", ["mcp__*", "mcp__forgejo", "mcp__forgejo__*", "mcp__forgejo__forgejo_open_pr", "mcp__a-b_c"]
+)
+def test_merge_accepts_each_mcp_pattern_form(root, entry):
+    merged = _merge_tiers(root, "worker", {"toolsets": "unrestricted"}, "overrides", {"disallowed_tools": [entry]})
+    assert merged["disallowed_tools"][-1] == entry
+
+
+@pytest.mark.parametrize(
+    "entry", ["Bassh", "mcp__", "mcp__*__*", "mcp__a b", "mcp__forgejo__a.b", "mcp_forgejo"]
+)
+def test_merge_rejects_an_unknown_disallowed_entry(root, entry):
+    with pytest.raises(
+        AgentGenError,
+        match=rf"role worker: `disallowed_tools` entry '{re.escape(entry)}' is neither a tool classified",
+    ):
+        _merge_tiers(root, "worker", {"toolsets": "unrestricted"}, "defaults", {"disallowed_tools": [entry]})
+
+
+@pytest.mark.parametrize("value", ["Agent", [""], [3], {"Agent": True}])
+def test_merge_rejects_a_malformed_disallowed_tools_value(root, value):
+    with pytest.raises(AgentGenError, match=r"role worker: `disallowed_tools` must be a list of non-empty strings"):
+        _merge_tiers(root, "worker", {"toolsets": "unrestricted"}, "template", {"disallowed_tools": value})
+
+
+def test_merge_without_catalogue_passes_disallowed_tools_through():
+    merged = merge_frontmatter(
+        "worker", {"description": "d", "tools": ["Read"], "disallowed_tools": ["Anything"]}, {}, {}
+    )
+    assert merged["disallowed_tools"] == ["Anything"]
+
+
+@pytest.mark.parametrize("key, value", [("disallowed_tools", ["Bash"]), ("allowed_mcp_servers", ["forgejo"])])
+def test_merge_drops_claude_only_keys_from_a_role_excluding_claude(root, key, value):
+    merged = merge_frontmatter(
+        "worker",
+        {"description": "d", "toolsets": "unrestricted", key: value},
+        {"harness": ["codex"]},
+        {},
+        _catalogue(root),
+    )
+    assert key not in merged
+
+
+@pytest.mark.parametrize("tier", TIERS)
+@pytest.mark.parametrize("value", [["forgejo", "my-server_2"], []])
+def test_merge_emits_allowed_mcp_servers_unchanged(root, tier, value):
+    merged = _merge_tiers(root, "worker", {"toolsets": "unrestricted"}, tier, {"allowed_mcp_servers": value})
+    assert merged["allowed_mcp_servers"] == value
+    merged = _merge_tiers(root, "explorer", {"toolsets": ["write"]}, tier, {"allowed_mcp_servers": value})
+    assert merged["allowed_mcp_servers"] == value
+
+
+def test_merge_without_catalogue_checks_allowed_mcp_servers():
+    merged = merge_frontmatter(
+        "worker", {"description": "d", "tools": ["Read"], "allowed_mcp_servers": []}, {}, {}
+    )
+    assert merged["allowed_mcp_servers"] == []
+    with pytest.raises(AgentGenError, match="role worker: `allowed_mcp_servers` entry 'claude.ai Slack'"):
+        merge_frontmatter(
+            "worker", {"description": "d", "tools": ["Read"], "allowed_mcp_servers": ["claude.ai Slack"]}, {}, {}
+        )
+
+
+@pytest.mark.parametrize("entry", ["claude.ai Slack", "a.b", "", "srv/x"])
+def test_merge_rejects_an_invalid_allowed_mcp_server(root, entry):
+    with pytest.raises(AgentGenError, match=rf"role worker: `allowed_mcp_servers` entry '{re.escape(entry)}'"):
+        _merge_tiers(root, "worker", {"toolsets": "unrestricted"}, "overrides", {"allowed_mcp_servers": [entry]})
+
+
+@pytest.mark.parametrize("value", ["forgejo", [3], {"forgejo": True}])
+def test_merge_rejects_a_malformed_allowed_mcp_servers_value(root, value):
+    with pytest.raises(AgentGenError, match="role worker: `allowed_mcp_servers` must be a list of MCP server names"):
+        _merge_tiers(root, "worker", {"toolsets": "unrestricted"}, "defaults", {"allowed_mcp_servers": value})
+
+
+def test_variant_tables_accept_the_new_keys(root):
+    root.role("worker", "description: works\ntoolsets: unrestricted", "body\n")
+    _catalogue(root)
+    variant = load_variant(
+        root.variant(
+            "demo",
+            '[defaults]\nallowed_mcp_servers = []\n'
+            '[roles.worker]\ndisallowed_tools = ["mcp__forgejo"]\n',
+        )
+    )
+    (role,) = render_variant(root.templates, variant)
+    assert role.frontmatter["disallowed_tools"] == ["RemoteTrigger", "CronCreate", "mcp__forgejo"]
+    assert role.frontmatter["allowed_mcp_servers"] == []
 
 
 def test_render_variant_emits_an_unrestricted_role_without_tools(root):

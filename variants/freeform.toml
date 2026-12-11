@@ -13,9 +13,6 @@ codex_sandbox = "workspace-write"
 model = "claude-fable-5-2[1M]"
 codex_model = "gpt-6-astra"
 
-# TODO(freeform-worker-mcp-reach): `worker` and `worker-high` are unrestricted
-# and hold every MCP server of the account (profile or ambient login) ccc
-# launches them under; see TODO.md.
 [roles.worker]
 
 [roles.worker-high]
@@ -24,7 +21,7 @@ codex_model = "gpt-6-astra"
 
 # The same worker pinned to one Claude model each; the templates set
 # `harness: claude`, so the codex keys of [defaults] are dropped. Unrestricted
-# like `worker`: TODO(freeform-worker-mcp-reach) covers them too.
+# like `worker`.
 [roles.worker-haiku]
 model = "claude-haiku-5-5"
 

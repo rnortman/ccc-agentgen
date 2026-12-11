@@ -30,16 +30,33 @@
   document it appears in. A request that names a state file or an
   architecture document by path is not reused after a hand-back, since
   those documents are superseded. README: **Project burndown**.
-- **Changed: the spike's workers are unrestricted, and the experimenter can
-  read the web.** The spike's workers carry no tool list, as `freeform`'s
-  do; on either harness only the experimenter's brief keeps them off their
-  harness's own subagents, and the brief now also asks them to delete any
-  scheduled task or trigger they created (one they could not delete is
-  recorded in the spike report under **Open**). On Claude the experimenter
-  holds `WebFetch` and `WebSearch` through a new `web` tool set; the two
-  tools are no longer withheld. On Codex only the definition's wording
-  keeps the experimenter off Codex's own subagents. README: **Project
-  burndown**, **Tool sets**.
+- **Changed: the spike's workers are unrestricted.** The spike's workers
+  carry no tool list, as `freeform`'s do. On Claude they do not hold
+  `Agent` (see below); on Codex only the experimenter's brief keeps them
+  off Codex's own subagents, and only the definition's wording keeps the
+  experimenter off them. README: **Project burndown**, **Tool sets**.
+- **Changed: the `freeform` lead is unrestricted.** It carries no tool
+  list, as its workers do, and has the same reach. README: **Freeform**.
+- **Changed: unrestricted roles are denied `Agent` and `RemoteTrigger` at
+  launch.** The tool-set catalogue (`templates/toolsets.toml`, which
+  classifies every Claude Code tool) gains a `[denied]` table holding the
+  two; the build emits it as every unrestricted role's `disallowed_tools`,
+  which ccc's new key of that name passes to Claude as
+  `--disallowed-tools`. (`RemoteTrigger` creates scheduled tasks in the
+  claude.ai account that run without this machine and cannot be deleted
+  with it.) The experimenter's brief no longer asks workers to delete
+  scheduled tasks or triggers they created. A
+  role at any tier may also set `disallowed_tools` itself, naming catalogue
+  tools or MCP patterns (`mcp__*`, `mcp__<server>`, `mcp__<server>__*`,
+  `mcp__<server>__<tool>`), to deny MCP tools. README: **Tool sets**.
+- **New: `allowed_mcp_servers`.** A role at any tier may name the MCP
+  servers Claude Code loads for it, `[]` for none, through ccc's new key of
+  that name. The shipped variants set it nowhere. README: **Tool sets**,
+  **The workers' reach**.
+- **Changed: every role holds `WebFetch` and `WebSearch`.** The two move
+  into the `harmless` set, which every role with a tool list receives, and
+  the `web` tool set is gone: a variant of your own that names `web` fails
+  the build with "unknown tool set 'web'"; drop it. README: **Tool sets**.
 - **New: `spike-contrarian`, and interpretation rules for the spike
   report.** The experimenter runs the spike contrarian on its drafted
   report, at most twice; it looks for a misleading headline and for
@@ -51,11 +68,15 @@
   recording what was done with each point. A spike whose spike contrarian
   cannot be launched escalates instead of replying `written`.
 - **Removed: `[vars] experimenter_subagent_models` and the `subagents` tool
-  set.** `Agent`, `SendMessage` and `ListAgents` are withheld again; no
-  role with a tool list holds them. README: **Tool sets**.
-- **Action needed:** regenerate and redeploy (`agentgen deploy`). A variant
-  of your own that sets `experimenter_subagent_models` can drop it, since
-  nothing reads it. A variant of your own with the `experimenter` must also
+  set.** `Agent` is denied to every role, and `SendMessage` and
+  `ListAgents` are withheld again; no role with a tool list holds them.
+  README: **Tool sets**.
+- **Action needed:** install a ccc newer than 0.13.0 (from its repository
+  until a release has it) before redeploying: an older ccc refuses every
+  unrestricted role's definition, since it carries `disallowed_tools`.
+  Regenerate and redeploy (`agentgen deploy`). A variant of your own
+  that names the `web` tool set must drop it. A variant of your own that
+  sets `experimenter_subagent_models` can drop it, since nothing reads it. A variant of your own with the `experimenter` must also
   carry `worker` and `spike-contrarian`, or the build fails. An
   experimenter session started before the upgrade keeps its old definition
   on `ccc resume`, so finish or abandon an open spike first.
