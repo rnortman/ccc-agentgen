@@ -13,22 +13,6 @@ the logs under it; for the models where it has not, run one workload with
 meter moves. If quota does not weight them apart, the `5m` defaults save
 nothing.
 
-## `catalogue-scheduling-tool-reasons`
-
-`templates/toolsets.toml` withholds `CronCreate`, `CronDelete`,
-`CronList` and `ScheduleWakeup` with the reason "Schedules work outside
-ccc and outside the one-shot run.", which was written from the tools'
-names and is wrong for all four. `CronCreate` jobs are session-only and
-gone when Claude exits. `CronList` and `CronDelete` schedule nothing. In
-a ccc `-p` run `ScheduleWakeup` keeps the run alive, even past the
-10-minute cap, and does not schedule anything outside it (Claude Code's
-headless-mode docs: "the run waits for each wakeup to fire and runs its
-iteration until the loop ends, even past the 10-minute cap"). The work is
-classifying each of the four on what it does — granted by a set, or
-withheld for a reason that is true of it — and rewriting its reason to
-match. A tool that moves into a set changes which roles hold it; that is
-the decision to make.
-
 ## `codex-native-subagents-switch`
 
 On Codex, nothing a role's definition says can switch off what Codex gives
