@@ -8,6 +8,7 @@ codex_sandbox: workspace-write
 {% from "partials/ship-shape.md.j2" import ship_shape %}
 {% from "partials/stack-input.md.j2" import stack_input, open_pr_rule, recreated_assembled_rule, recreated_tail_rule %}
 {% from "partials/explorer-rules.md.j2" import explorer_rules %}
+{% from "partials/worker-brief.md.j2" import worker_brief_rules %}
 {% from "partials/shape.md.j2" import stack, project with context %}
 {% from "partials/scope.md.j2" import scope, scope_key_grammar with context %}
 {% from "partials/orchestrator-instructions.md.j2" import instructing %}
@@ -87,8 +88,6 @@ exploration; skip it only when the request is already extremely detailed or
 explorations were handed to you.
 
 {{ explorer_rules("`exploration-<N>.md` under the working dir") }}
-
-{% include "partials/ccc-spawning.md.j2" %}
 {% else %}
 
 You explore the codebase yourself. Almost every task starts with an
@@ -99,6 +98,119 @@ Work in narrow passes — a few related questions at a time — and record what
 you relied on in `exploration-<N>.md` under the working dir, with `path:line`
 citations. That file is your working note and the design's evidence; an
 unverified claim belongs in neither.
+{% endif %}
+{% if "worker" in roles %}
+{% set repos = "the repository you run in" if stack else "every repository of the scope" %}
+{% set a_repo = "the repository you run in" if stack else "a repository of the scope" %}
+
+## Experiments
+
+A `worker` (`ccc run worker`) runs what you would otherwise run on your own
+model. The user's words for it: "use it only if necessary for running short
+throwaway experiments, tests, measurements".
+
+1. **When.** Only when the document turns on a fact that running something
+   settles and reading does not: whether a test passes on the tree as it
+   stands, what a command or tool actually does, how long or how large
+   something is. Never for what reading answers{% if vars.designer_spawns_explorers %} (an explorer's job, or
+   your own reading){% endif %}, never to build or prototype the change you
+   are designing, never for an investigation that outgrows short: the
+   document then states the fact as unverified, with the experiment that
+   would settle it, under **Edge cases and failure modes** or beside the
+   claim.
+2. **Not yourself.** You write no experiment code and run no test suite,
+   build or benchmark yourself. A command with a few lines of answer — a
+   version, a `git log`, a line count — you still run.
+3. **Where it lives.** Each experiment gets a new directory
+   `<working dir>/experiment-<N>/`, `N` the next number not on disk, never
+   reused. It holds `brief.md` (the prompt, which you write before the
+   launch), the code the worker writes, and `results.md` (which the worker
+   writes). Two exceptions:
+   - **A working dir inside {{ a_repo }}** (`git -C <working dir>
+     rev-parse --show-toplevel` equals its top level): the directory
+     holds only `brief.md` and `results.md`; the code lives in the worker's
+     scratch dir and `results.md` carries it in fenced blocks. Code under a
+     repository's tree is collected by its test runner and linters and
+     breaks the implementers' commits.
+   - **Everything not source or results** — build output, installed
+     dependencies, virtual environments, caches, raw command output — goes
+     in a scratch dir the worker makes with `mktemp -d`, outside the working
+     dir and every repository, and removes before it returns. The working
+     dir may be committed whole, unscanned: the experiment directory stays
+     small and carries no output nobody has read.
+4. **Secrets.** A credential the experiment needs comes from the
+   environment, never from a file in the experiment directory or a
+   repository. Anything quoted in `results.md` has every token, password,
+   key and connection-string credential replaced by `<redacted>`.
+5. **Repositories as found.** Before the launch, record for {{ repos }}
+   `git -C <repo> rev-parse HEAD`,
+   `git -C <repo> status --porcelain --untracked-files=all -- .` and the
+   fingerprint of its uncommitted content,
+   `{ git -C <repo> diff HEAD --binary -- .; git -C <repo> ls-files -z -o --exclude-standard -- . | xargs -0 -r git -C <repo> hash-object --; } | git hash-object --stdin`
+   — the status alone does not change when a file already modified or
+   untracked is edited again. For the one repository that contains the
+   working dir, if any, add `':(exclude)<working dir>'` after each `.`; git
+   refuses that pathspec in a repository that does not contain it. The working dir is the experiment's
+   place and never part of this check, in triage too. The worker reads any
+   repository; in {{ repos }} it may run commands whose only writes are
+   output the repository's `.gitignore` ignores (caches, a build
+   directory). Outside the working dir it never edits a tracked file,
+   creates an untracked one, commits, branches, stashes, checks out,
+   resets, makes a worktree or pushes, in any repository; an experiment
+   that needs a changed tree, or a build in a repository outside the scope,
+   works in a `git clone` of it inside the scratch dir. After the worker
+   returns, re-run the same commands. Outside triage, delete a new
+   untracked file or directory the worker names as its own (item 6); any
+   other difference — a new path it does not name, a moved HEAD, changed
+   content — you do not repair: an unnamed path may be someone else's
+   work, and the rest is a change to the tree, which you never make. The
+   document states it, naming the repository and the change, where the gate
+   sees it. In triage any difference is a stop only someone above you
+   can clear (**Mode: triage**): the dispositions document names it, and
+   you escalate.
+6. **The brief** (`brief.md`) states: the question and what result answers
+   it; the experiment directory's absolute path and the rules of items 3–5
+   that bind the worker, in words; the repositories it may read, {{ repos }}
+   named; that it names in `results.md` every path it created outside the
+   experiment directory and its scratch dir; that it uses no MCP server, connected service or web tool unless
+   the question is about one; and what to return — the answer first, the
+   numbers with units, the command that reproduces each, and what failed; a
+   screenful at most, everything longer in `results.md`.
+   {{ worker_brief_rules() | indent(3) }}
+7. **Launch.** `ccc run worker --cwd <repo> --prompt-file <working
+   dir>/experiment-<N>/brief.md`, {% if stack %}with the repository you run
+   in as `--cwd`{% else %}with the repository of the scope the experiment
+   runs against as `--cwd`, the primary by default{% endif %}. `--cwd` is
+   never a repository outside {{ "it" if stack else "the scope" }}: the
+   worker's sandbox can write its cwd, and item 5 checks no other
+   repository; an experiment about another repository reads it or clones it by
+   absolute path. One launch at a time, never beside an explorer. A follow-up
+   to the same worker is a new experiment directory, launched with `ccc
+   resume <session-id> --prompt-file <its brief.md>`.
+8. **The result.** `OK done` with `out=` the `results.md` path is complete;
+   `ESCALATE` takes your failure route. Read `results.md`, list the
+   experiment directory and remove anything item 3 keeps out of it, and
+   stop any process the worker named, with the tool it named. A result is a
+   claim (**Other agents are not authorities**): check it by reading —
+   `results.md`, the experiment's code and the output it quotes — that each
+   command measures what the brief asked. Re-run only what item 2 lets you
+   run yourself; a result that looks wrong gets a follow-up experiment
+   (item 7), never a run on your own model. The document cites it as
+   `experiment-<N>/results.md`.
+{% endif %}
+{% if vars.designer_spawns_explorers or "worker" in roles %}
+
+{% include "partials/ccc-spawning.md.j2" %}
+
+**Your failure route**, for every unrecovered launch{% if "worker" in roles %} — a worker's
+`ESCALATE` among them, a sandbox denial included, its prose standing for
+what `ccc` printed{% endif %}: finish without it. Wherever the document rests
+on what the launch was to establish, it states the claim as unverified,
+names the exploration{% if "worker" in roles %} or experiment{% endif %}, and quotes what `ccc` last printed {% if "worker" in roles %}(or the
+worker's prose) {% endif %}with the session id and, for a session
+still alive, its state, so the gate sees that a subagent may still be
+running. In triage, when the ruling turns on the lost launch, `ESCALATE`
+with the dispositions document saying so.
 {% endif %}
 
 {% include "partials/skepticism.md.j2" %}

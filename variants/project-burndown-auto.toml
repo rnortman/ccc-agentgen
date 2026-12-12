@@ -58,6 +58,9 @@ model = "claude-opus-5-5[1M]"
 codex_model = "gpt-6-luna"
 codex_effort = "medium"
 
+# The designer's worker for short experiments: unrestricted, Opus by default.
+[roles.worker]
+
 [roles.big-picture-reviewer]
 model = "claude-opus-5-5[1M]"
 codex_model = "gpt-6-sol"
@@ -134,11 +137,10 @@ codex_model = "gpt-6-sol"
 model = "claude-opus-5-5[1M]"
 codex_model = "gpt-5.6-terra"
 
-# The spike experimenter's menu: `worker-high` and no `worker-fable`.
-# Every worker is unrestricted, as `freeform`'s are. `worker` takes
-# [defaults]; the pinned workers set `harness: claude` in their templates.
-[roles.worker]
-
+# The spike experimenter's menu: the embedded chain's `worker` above, plus
+# `worker-high` and the pinned workers; no `worker-fable`. Every worker is
+# unrestricted, as `freeform`'s are. The pinned workers set `harness: claude`
+# in their templates.
 [roles.worker-high]
 model = "claude-fable-5-2[1M]"
 codex_model = "gpt-6-astra"

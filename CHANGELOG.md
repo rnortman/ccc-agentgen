@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Changed: the designer hands short experiments to a `worker`.** In every
+  review chain but `review-chain-lite`, in `todo-burndown*` and in the chains
+  `project-burndown*` embed, the designer launches `ccc run worker` (Opus by
+  default, `gpt-6-sol` on Codex) for a short throwaway experiment, test or
+  measurement instead of running it on its own model. Each experiment lands
+  in `experiment-<N>/` in the working dir: the brief, the worker's code and
+  `results.md`; the code stays out when the working dir lies inside a
+  repository. The worker is unrestricted (it gets every tool rather than a
+  fixed list, and the designer's brief is what keeps it in bounds), so these
+  variants now need ccc 0.14.0 or newer. An `[agents.worker]` setting in your ccc config now also
+  applies to the designer's worker. README: **Requirements**, **Choosing a
+  variant**, **Project burndown**, **Tool sets**.
 - **Changed: `todo-triage`'s `site-remover` runs on Sonnet 5.5 instead of
   Fable.** The role removes the `TODO(<slug>)` comments of entries ruled
   `delete`, rewriting only what still describes the code; it was pinned to

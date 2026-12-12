@@ -35,6 +35,13 @@ effort = "low"
 codex_model = "gpt-6-luna"
 codex_effort = "medium"
 
+# The designer's worker for short experiments: unrestricted, Opus by default.
+[roles.worker]
+model = "claude-opus-5-5[1M]"
+effort = "medium"
+codex_model = "gpt-6-sol"
+codex_effort = "medium"
+
 [roles.big-picture-reviewer]
 model = "claude-opus-5-5[1M]"
 effort = "medium"

@@ -61,6 +61,11 @@ BURNDOWN_STEM = "todo-burndown"
 BURNDOWN_AUTO_STEM = "todo-burndown-auto"
 FREEFORM_STEM = "freeform"
 CYCLE_RETRO_STEM = "cycle-retro"
+# The chains whose designer launches a `worker` for short experiments: every
+# chain with a designer but lite, which launches nothing from its designer.
+DESIGNER_WORKER_STEMS = (
+    FULL_STEM, FULL_AUTO_STEM, *SPLIT_STEMS, *PLANNER_STEMS, *STACK_STEMS, BURNDOWN_STEM, BURNDOWN_AUTO_STEM,
+)
 # Variants launched by a script, not by a driver or a lead: the script parses
 # the replies, so no role of the variant routes them.
 SCRIPT_LAUNCHED_STEMS = {CYCLE_RETRO_STEM}
@@ -444,8 +449,8 @@ PROJECT_WORDING = {
 PROJECT_ROLES = {
     "project-orchestrator", "scope-planner", "architect", "architecture-reviewer", "cycle-digester",
     "experimenter", "publisher",
-    # The spike experimenter's menu.
-    "worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "spike-contrarian",
+    # The spike experimenter's menu; it reuses the embedded chain's `worker`.
+    "worker-high", "worker-haiku", "worker-sonnet", "worker-opus", "spike-contrarian",
 }
 # Per project stem, the roles it adds on top of its chain: `-auto` reviews
 # every pick before it runs, where the plain variant's user reads it at the
@@ -496,6 +501,7 @@ STAGE_VOCABULARY = {
     "pr-assembler": ("pr-assembler", "assembl", "stack", "pr-done", "pr-r<", "fixup", "restack", "review base"),
     "pr-liaison": ("liaison", "pr-comments", "pr-posted", "pr-publish", "followup", "re-created", "inherited"),
     "user-proxy": ("user-proxy", "user proxy", "stop-answer", "attended", "afk", "stop proxy"),
+    "worker": ("worker", "experiment"),
 }
 
 # The stack's open-PR rule, one wording shared by the designer and the
@@ -784,6 +790,83 @@ def test_lite_designer_spawns_nobody(lite: Build):
     for filename, body in lite.bodies("designer"):
         assert spawn_references(body) == set(), filename
         assert SPAWNING_PARTIAL_SENTINEL not in body, filename
+
+
+def test_every_designer_but_lites_has_an_opus_worker(builds):
+    """The designer's experiments run on Opus, not on the designer's own model."""
+    with_designer = [stem for stem, build in builds.items() if "designer" in build.variant.role_ids]
+    assert sorted(stem for stem in with_designer if stem != LITE_STEM) == sorted(
+        DESIGNER_WORKER_STEMS + (PROJECT_STEM, PROJECT_AUTO_STEM)
+    )
+    for stem in with_designer:
+        build = builds[stem]
+        assert ("worker" in build.variant.role_ids) == (stem != LITE_STEM), stem
+        if stem == LITE_STEM:
+            continue
+        worker = next(role for role in build.roles if role.id == "worker")
+        assert worker.frontmatter["model"] == "claude-opus-5-5[1M]", stem
+        assert worker.frontmatter["codex_model"] == "gpt-6-sol", stem
+
+
+# What the designer's **Experiments** section and failure route must carry.
+DESIGNER_EXPERIMENT_PHRASES = (
+    "## Experiments",
+    "/experiment-<N>/`",
+    "`brief.md`",
+    "`results.md`",
+    "`mktemp -d`",
+    "`<redacted>`",
+    "`git -C <repo> status --porcelain --untracked-files=all -- .`",
+    "git -C <repo> diff HEAD --binary -- .;",
+    "git -C <repo> ls-files -z -o --exclude-standard -- .",
+    "`':(exclude)<working dir>'`",
+    "the worker names as its own (item 6)",
+    "every path it created outside the experiment directory and its scratch dir",
+    "ccc run worker --cwd",
+    "**Your failure route**, for every unrecovered launch — a worker's `ESCALATE` among them",
+    "names the exploration or experiment",
+    "last printed (or the worker's prose) with the session id",
+)
+# What the designer's brief (item 6) must carry: the shared worker-brief rules
+# and its own MCP clause.
+DESIGNER_BRIEF_PHRASES = (
+    "It asks the worker to stop every process it started before it returns",
+    "launch any subagent of its own through `ccc` only",
+    "on Codex the brief is the only restraint",
+    "uses no MCP server, connected service or web tool unless the question is about one",
+)
+
+
+def test_designer_with_a_worker_runs_experiments_through_it(builds):
+    for stem, build in builds.items():
+        if "designer" not in build.variant.role_ids or "worker" not in build.variant.role_ids:
+            continue
+        for filename, body in build.bodies("designer"):
+            where = f"{stem}/{filename}"
+            assert spawn_references(body) == {"explorer", "worker"}, where
+            assert SPAWNING_PARTIAL_SENTINEL in body, where
+            flat = " ".join(body.split())
+            for phrase in DESIGNER_EXPERIMENT_PHRASES:
+                assert phrase in flat, f"{where}: {phrase}"
+            brief = flat[flat.index("6. **The brief**") : flat.index("7. **Launch.**")]
+            for phrase in DESIGNER_BRIEF_PHRASES:
+                assert phrase in brief, f"{where}: {phrase}"
+            stack = stem in STACK_STEMS
+            assert ("record for the repository you run in" in flat) == stack, where
+            assert ("record for every repository of the scope" in flat) != stack, where
+            assert ("with the repository you run in as `--cwd`" in flat) == stack, where
+            assert ("as `--cwd`, the primary by default" in flat) != stack, where
+            assert ("A working dir inside the repository you run in" in flat) == stack, where
+            assert ("A working dir inside a repository of the scope" in flat) != stack, where
+
+
+def test_orchestrator_knows_the_experiment_dir_exactly_with_a_worker(builds):
+    for stem, build in builds.items():
+        if "orchestrator" not in build.variant.role_ids:
+            continue
+        has_worker = "worker" in build.variant.role_ids
+        for filename, body in build.bodies("orchestrator"):
+            assert ("`experiment-<N>/`" in body) == has_worker, f"{stem}/{filename}"
 
 
 # Phrases the kill guidance must carry wherever a role spawns: both commands,
@@ -1938,7 +2021,7 @@ UNRESTRICTED_ROLES = {
     f"{stem}/{role_id}"
     for stem in (PROJECT_STEM, PROJECT_AUTO_STEM)
     for role_id in ("worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus")
-}
+} | {f"{stem}/worker" for stem in DESIGNER_WORKER_STEMS}
 
 
 def test_every_bash_role_can_wait_on_and_stop_its_processes(builds):
@@ -2625,15 +2708,28 @@ def test_ccc_resolves_every_emitted_type(built: Build, tmp_path_factory):
     config = config_dir / "agents.toml"
     quoted = str(built.out).replace("\\", "\\\\").replace('"', '\\"')
     config.write_text(f'agents_dir = "{quoted}"\n', encoding="utf-8")
-    # An empty site config: no `[claude] profiles`, so a Claude resolution
-    # uses the ambient login and reads no usage.
+    # The site config has no `[claude] profiles`, so a Claude resolution uses
+    # the ambient login and reads no usage. Where the ccc knows the key (0.15.0
+    # and newer) it turns `force_1h_cache_on_subscription` off: the test checks
+    # that the definition's `cache_ttl` reaches resolution, not ccc's
+    # subscription rule. An older ccc refuses the key, and gets an empty file.
     site_config = config_dir / "config.toml"
-    site_config.write_text("", encoding="utf-8")
+    site_config.write_text("[claude]\nforce_1h_cache_on_subscription = false\n", encoding="utf-8")
     # `CCC_*` overrides outrank the agent definition at resolve time, so an
     # exported one in the developer's shell would mask or invent a failure here.
     env = {k: v for k, v in os.environ.items() if not k.startswith("CCC_")}
     env["CCC_AGENTS_CONFIG"] = str(config)
     env["CCC_CONFIG"] = str(site_config)
+    probe = subprocess.run(
+        [CCC_BINARY, "which", built.roles[0].id],
+        env=env,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=30,
+    )
+    if probe.returncode != 0 and "unknown field `force_1h_cache_on_subscription`" in probe.stderr:
+        site_config.write_text("", encoding="utf-8")
 
     for role in built.roles:
         done = _ccc_which(role.id, env, "codex")

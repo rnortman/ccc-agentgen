@@ -1,0 +1,9 @@
+{# TODO(codex-native-subagents-switch): on Codex only this wording keeps a worker off Codex's own subagents; see TODO.md. #}
+{% macro worker_brief_rules(subagent="the worker") %}
+It asks {{ subagent }} to stop every process it started before it returns,
+and to name in its return any detached process it could not stop, with the
+tool and name that stop it. It tells a worker to launch any subagent of its
+own through `ccc` only, never its harness's own subagent tool: on Claude a
+worker does not hold its harness's subagent tool; on Codex the brief is the
+only restraint.
+{%- endmacro %}

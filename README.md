@@ -52,7 +52,9 @@ specific version if you want stability.
   ([Prompt-cache TTL](#prompt-cache-ttl)), which needs a ccc newer than
   0.6.2: a ccc without it refuses every definition that carries the key.
   Every unrestricted role — the `freeform` lead and workers, the
-  `project-burndown*` spike workers — carries the `disallowed_tools` key
+  `project-burndown*` spike workers, the designer's `worker` in every review
+  chain but `review-chain-lite` and in `todo-burndown*` — carries the
+  `disallowed_tools` key
   ([Tool sets](#tool-sets)), which needs ccc 0.14.0 or newer: an older ccc
   refuses those definitions.
 - **`claude` and/or `codex`** CLIs on `PATH`, logged in (`CCC_CLAUDE_BIN` /
@@ -260,8 +262,8 @@ it needs both. A parenthesis names optional roles that need one CLI.
 
 `review-chain` is the full chain with one `implementer` role.
 `review-chain-lite` drops the ELI5 rendering, the review pre-pass, the
-comment rewriter, the round-close scan, the explorer and the forester
-family, and runs cheaper models. `review-chain-split` replaces the
+comment rewriter, the round-close scan, the explorer, the designer's worker
+and the forester family, and runs cheaper models. `review-chain-split` replaces the
 implementer with `planner` (chooses the slice, writes a stand-alone plan),
 `coder-supervisor` (Claude-only; runs the coder to a commit) and `coder`
 (Codex-only; implements the plan). `review-chain-planner` keeps the planner
@@ -291,6 +293,17 @@ a responder's work: in a code phase the commits after the last reviewer
 wave, in a design phase the text the designer added after the reviewers
 read the document, which the orchestrator copies to
 `reviewed-design-r<R>.md` before the response so the judge can diff it.
+
+Every chain but `review-chain-lite` gives the designer a `worker` for short
+throwaway experiments, tests and measurements, so a designer on Fable does
+not run them on its own model. It runs on Opus by default (`gpt-6-sol` on
+Codex), overridable as `[agents.worker]` in the ccc preferences — which also
+reaches `freeform`'s workers and the `project-burndown*` spike worker. Each
+experiment lands in `experiment-<N>/` in the working dir: the brief, the
+worker's code and its results, the code kept out when the working dir lies
+inside a repository. The worker is unrestricted, with the reach **The
+workers' reach** describes under [Freeform](#freeform); the designer's brief
+is its restraint.
 
 `review-chain-stack` and `review-chain-stack-auto` ship a stack of PR-sized
 commits instead of one squashed commit. They are `review-chain` and
@@ -757,8 +770,9 @@ project state; the `experimenter`, which runs spikes; the `publisher`,
 which pushes the stack and opens its PRs; and, in `-auto` only, the
 `scope-reviewer`, which reviews each pick before the cycle runs. The
 scope planner, the scope reviewer and the digester run on Opus. Beside
-them run the roles the experimenter launches: `worker`, `worker-high`,
-`worker-haiku`, `worker-sonnet` and `worker-opus`, and the `spike-contrarian`, which
+them run the roles the experimenter launches: `worker` — the embedded
+chain's, shared with the designer — `worker-high`, `worker-haiku`,
+`worker-sonnet` and `worker-opus`, and the `spike-contrarian`, which
 reviews a spike's report.
 
 A project begun under the earlier workflow, whose driver record holds
@@ -1259,6 +1273,14 @@ for its runs under Claude:
 
 An interactive `ccc launch` takes its TTL from `--cache-ttl` alone,
 whatever the definition says.
+
+From ccc 0.15.0, on a subscription turn — a `[claude] profiles` login or the
+ambient login — ccc sets a `5m` aside, and the role runs on Claude Code's
+subscription default, unless the site config sets `[claude]
+force_1h_cache_on_subscription = false`. With that key at its default, the
+`5m` roles above get their `5m` only on a `[claude.api_keys]` account. ccc's
+[Configuration](https://github.com/rnortman/ccc#configuration) section
+describes the rule.
 
 To override, later wins:
 
@@ -1942,7 +1964,9 @@ of a tool list: no `tools` key is emitted, and on Claude the role gets every
 built-in tool but the `[denied]` ones, including any Claude Code adds later,
 and every MCP server connected to the session. It is a word someone wrote,
 never an omission; the shipped roles that use it are `freeform`'s lead and
-six workers and the `project-burndown*` spike workers. It is accepted at
+six workers, the `project-burndown*` spike workers, and the designer's
+`worker` in the review chains but `review-chain-lite` and in
+`todo-burndown*`. It is accepted at
 every tier like a list, so a variant can restrict an unrestricted template
 role with a list at `[roles.<id>]`, or the reverse. Beside it, `tools`
 extras are an error naming the role; another string is an error; a
@@ -2030,7 +2054,11 @@ uv run pytest
 `tests/test_golden.py` builds every shipped variant and asserts against the
 emitted files. With a `ccc` it also checks routing refusal and the selected
 `prompt=` file, as well as, for the Codex route, the resolved model, effort,
-and sandbox, for the Claude route the resolved `cache_ttl`, and that `ccc
+and sandbox, for the Claude route the resolved `cache_ttl` — under a site
+config that turns `[claude] force_1h_cache_on_subscription` off when the ccc
+knows that key (0.15.0 and newer), so the check reads the definition's TTL
+rather than ccc's subscription rule ([Prompt-cache TTL](#prompt-cache-ttl))
+— and that `ccc
 which` reports `agents config:` on stderr. The `ccc` is the binary
 `AGENTGEN_CCC` names when it is set (a path that is no executable file fails
 the test), and otherwise the one on `PATH`; to test against a ccc checkout

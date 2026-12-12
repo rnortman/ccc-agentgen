@@ -401,6 +401,27 @@ def test_clerk_without_an_explorer_spawns_nobody():
     assert result.errors == []
 
 
+def test_designer_experiments_follow_the_worker(lite):
+    """The worker brings the **Experiments** section and the spawning text."""
+    designer = _body(lite, "designer")
+    assert spawn_references(designer) == {"worker"}
+    assert SPAWNING_PARTIAL_SENTINEL in designer
+    assert "## Experiments" in designer
+
+    for spawns_explorers in (False, True):
+        ids = [rid for rid in role_ids() if rid != "worker" and (spawns_explorers or rid != "explorer")]
+        rendered = render(ids, designer_spawns_explorers=spawns_explorers)
+        designer = _body(rendered, "designer")
+        assert "## Experiments" not in designer
+        assert "ccc run worker" not in designer
+        assert "experiment-<N>" not in designer
+        assert (SPAWNING_PARTIAL_SENTINEL in designer) == spawns_explorers
+        assert ("**Your failure route**" in designer) == spawns_explorers
+        assert "worker" not in designer
+        assert "experiment" not in designer
+        assert not [e for e in check_all(rendered).errors if e.startswith("designer")]
+
+
 def _shape(role_ids):
     """The variant shape every template imports, evaluated for a role set."""
     template = make_environment(TEMPLATES).get_template("partials/shape.md.j2")

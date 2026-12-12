@@ -6,6 +6,7 @@ codex_sandbox: workspace-write
 {% from "partials/reply.md.j2" import reply %}
 {% from "partials/scope.md.j2" import scope with context %}
 {% from "partials/worker-menu.md.j2" import menu_rows, result_rows with context %}
+{% from "partials/worker-brief.md.j2" import worker_brief_rules %}
 {% set spike_workers = ["worker", "worker-high", "worker-haiku", "worker-sonnet", "worker-opus"] %}
 A spike answers one question with the smallest experiment that produces
 evidence. The scope planner chose a spike because the next build turns on
@@ -154,12 +155,8 @@ it.
 the scratch dir. State the one piece of work and what done means; the
 repository path you give as `--cwd`, the branch you created and the paths,
 the scratch dir among them; the rules below that its work touches, in
-words; and what to return. It asks the subagent to stop every process it
-started before it returns, and to name in its return any detached process
-it could not stop, with the tool and name that stop it. It tells a worker
-to launch any subagent of its own through `ccc` only, never its harness's
-own subagent tool: on Claude a worker does not hold its harness's subagent
-tool; on Codex the brief is the only restraint.
+words; and what to return.
+{{ worker_brief_rules("the subagent") }}
 
 {% if harness == "claude" %}
 Launches that share nothing — no tree either writes, no document one reads

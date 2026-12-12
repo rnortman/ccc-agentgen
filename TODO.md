@@ -2,10 +2,15 @@
 
 ## `cache-ttl-subagents-and-quota`
 
-Two prompt-cache TTL questions are open. In-process Task subagents follow
-`CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, which ccc does not set; the
-November replay found `task:general-purpose` better on 1h, and its default
-is 5m. And how subscription quota weights 1h cache writes against 5m
+Three prompt-cache TTL questions are open. What the `5m` defaults are for:
+from ccc 0.15.0, `[claude] force_1h_cache_on_subscription`, on by default,
+sets a `5m` aside on every subscription turn, so by default a `5m` role gets
+Claude Code's subscription default and its `5m` acts only on a
+`[claude.api_keys]` account. In-process Task subagents follow
+`CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, which ccc sets, to `1h`, only on a
+subscription turn while that key is on; the November replay found
+`task:general-purpose` better on 1h, and Claude Code's default for it is
+5m. And how subscription quota weights 1h cache writes against 5m
 writes: where the fitted cost model has both write coefficients for an LLM
 model, `scripts/cache_ttl_model.py --cost-model --by agent,model` replays
 the logs under it; for the models where it has not, run one workload with
@@ -37,6 +42,14 @@ grants no MCP tool, so the gap is Codex's alone. It reads the web on both
 harnesses: on Claude it holds `WebFetch` and `WebSearch`, as every role
 does.
 
+The same holds for the `worker` the experimenter launches and the `worker`
+the designer launches for experiments in every review chain but
+`review-chain-lite` and in `todo-burndown*`, the chains run most often.
+Each is held to ccc, and the designer's also off MCP servers, connected
+services and the web, only by the brief its launcher writes: the shared
+worker-brief rule (`templates/partials/worker-brief.md.j2`) and the
+designer's **Experiments** brief item.
+
 Until ccc can switch these off per role, an operator has two controls, each
 with a cost. Per role: route `experimenter` to Claude, with
 `[agents.<type>] harness = "claude"` in ccc's preference file or
@@ -56,7 +69,8 @@ frontmatter keys in `CCC_KEYS` and among the Codex keys of `HARNESS_KEYS`
 (`src/agentgen/model.py`); set in-session subagents off and MCP servers to
 none on the experimenter (`templates/roles/experimenter.md.j2`); set
 in-session subagents off on every unrestricted role; and reword the
-experimenter's **Spawn only through ccc** paragraph, which says wording is
+experimenter's **Spawn only through ccc** paragraph and the worker-brief
+rule (`templates/partials/worker-brief.md.j2`), which each say wording is
 the only restraint on Codex.
 
 Other roles: every role with a tool list that can run on Codex should carry
@@ -71,8 +85,9 @@ Codex keys from it. On MCP the same holds for every such role but
 Codex: it gets a server list naming forgejo, not none. The roles that
 launch subagents, the orchestrators among them, gain most from the
 subagents switch; the roles that run unattended, from the MCP switch. The
-unrestricted roles — the freeform `lead` and its six workers, and the
-spike's workers in both project variants — carry the subagents key and no
+unrestricted roles — the freeform `lead` and its six workers, the
+spike's workers in both project variants, and the designer's `worker` in
+every review chain but `review-chain-lite` and in `todo-burndown*` — carry the subagents key and no
 other: on Claude ccc denies them `Agent` and `RemoteTrigger` at launch,
 while they hold the web tools and every MCP server. A role among them
 pinned to Claude, such as `worker-haiku`, needs no Codex key, as above.
