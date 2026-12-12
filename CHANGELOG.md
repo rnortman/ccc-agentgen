@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **New, optional: a Claude Code hook that refuses detached processes.**
+  `claude-hooks/no-detach.py` blocks any Bash command that puts a process in
+  the background with `&`, `nohup`, `setsid` or `disown`. Agents launched
+  `ccc run`, builds and analyses that way; nothing tracked them, no
+  completion notice came, and the agent stopped to ask the user what to do.
+  The refusal points to `run_in_background`, one call per command. `&&`,
+  `2>&1` and `&>` are unaffected. Nothing installs it: copy it into
+  `~/.claude/hooks/` and register it as a `PreToolUse` hook, as
+  `claude-hooks/README.md` describes.
 - **Changed: the designer hands short experiments to a `worker`.** In every
   review chain but `review-chain-lite`, in `todo-burndown*` and in the chains
   `project-burndown*` embed, the designer launches `ccc run worker` (Opus by

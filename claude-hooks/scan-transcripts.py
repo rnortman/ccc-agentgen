@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Replay every Bash command in Claude Code transcripts through no-pgrep-pkill.py.
+"""Replay every Bash command in Claude Code transcripts through a hook.
 
-Prints how many distinct commands it would block, then each blocked command in
-which pgrep/pkill is not itself a command word: the places to look for false
-positives. --all prints every blocked command instead; --allowed prints the
-commands that mention either name and are allowed.
+By default the hook is no-pgrep-pkill.py: prints how many distinct commands it
+would block, then each blocked command in which pgrep/pkill is not itself a
+command word: the places to look for false positives. --all prints every
+blocked command instead; --allowed prints the commands that mention either
+name and are allowed.
+
+With --hook no-detach.py (or any hook with a `blocked(command)` function),
+prints the count and every blocked command with what blocked it.
 """
 import argparse
 import importlib.util
@@ -17,8 +21,8 @@ HOOK = Path(__file__).resolve().parent / "no-pgrep-pkill.py"
 TARGETS = {"pgrep", "pkill"}
 
 
-def load_hook():
-    spec = importlib.util.spec_from_file_location("no_pgrep_pkill", HOOK)
+def load_hook(path: Path = HOOK):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -61,6 +65,25 @@ def show(cmd: str) -> str:
     return cmd.replace("\n", "\\n")[:300]
 
 
+def replay_generic(hook, cmds: set[str]) -> None:
+    blocked, errors = [], []
+    t0 = time.time()
+    for cmd in cmds:
+        try:
+            hit = hook.blocked(cmd)
+        except Exception:
+            errors.append((cmd, traceback.format_exc(limit=1)))
+            continue
+        if hit:
+            blocked.append((hit, cmd))
+    print(f"{len(cmds)} distinct commands in {time.time() - t0:.1f}s: "
+          f"{len(blocked)} blocked, {len(errors)} errors")
+    for cmd, tb in errors:
+        print("ERROR", show(cmd), "\n", tb)
+    for hit, cmd in sorted(blocked):
+        print(f"- [{hit}] {show(cmd)}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("projects", nargs="?", type=Path,
@@ -69,10 +92,15 @@ def main() -> None:
     ap.add_argument("--all", action="store_true", help="print every blocked command")
     ap.add_argument("--allowed", action="store_true",
                     help="print allowed commands that mention pgrep or pkill")
+    ap.add_argument("--hook", type=Path, default=HOOK,
+                    help="hook script to replay through (default: no-pgrep-pkill.py)")
     args = ap.parse_args()
 
-    hook = load_hook()
+    hook = load_hook(args.hook.resolve())
     cmds = bash_commands(args.projects)
+    if not hasattr(hook, "TARGET"):
+        replay_generic(hook, cmds)
+        return
     blocked, allowed, errors = [], [], []
     t0 = time.time()
     for cmd in cmds:

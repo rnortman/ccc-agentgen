@@ -1903,7 +1903,8 @@ body-only `<role>.claude.md` or `<role>.codex.md` overlay.
   letters, digits and `-`, as ccc's agent types are.
 - `claude-hooks/` — Claude Code settings hooks, copied by hand and not part of
   any build: `no-pgrep-pkill.py` refuses Bash commands that run `pgrep` or
-  `pkill` ([its README](claude-hooks/README.md)).
+  `pkill`, and `no-detach.py` refuses Bash commands that detach a process
+  with `&`, `nohup`, `setsid` or `disown` ([their README](claude-hooks/README.md)).
 
 The `harness` policy may appear at the template, `[defaults]`, or role tier.
 It accepts a scalar, comma-separated string, or list; entries are ordered, so
