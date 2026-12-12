@@ -42,13 +42,12 @@ grants no MCP tool, so the gap is Codex's alone. It reads the web on both
 harnesses: on Claude it holds `WebFetch` and `WebSearch`, as every role
 does.
 
-The same holds for the `worker` the experimenter launches and the `worker`
-the designer launches for experiments in every review chain but
-`review-chain-lite` and in `todo-burndown*`, the chains run most often.
-Each is held to ccc, and the designer's also off MCP servers, connected
-services and the web, only by the brief its launcher writes: the shared
-worker-brief rule (`templates/partials/worker-brief.md.j2`) and the
-designer's **Experiments** brief item.
+The same holds for the `worker` the experimenter launches, held to ccc
+only by the shared worker-brief rule
+(`templates/partials/worker-brief.md.j2`) in the brief its launcher writes,
+and for the `worker` the designer launches for experiments in every review
+chain but `review-chain-lite` and in `todo-burndown*`, whose brief carries
+no such rule.
 
 Until ccc can switch these off per role, an operator has two controls, each
 with a cost. Per role: route `experimenter` to Claude, with

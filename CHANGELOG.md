@@ -10,8 +10,7 @@
   in `experiment-<N>/` in the working dir: the brief, the worker's code and
   `results.md`; the code stays out when the working dir lies inside a
   repository. The worker is unrestricted (it gets every tool rather than a
-  fixed list, and the designer's brief is what keeps it in bounds), so these
-  variants now need ccc 0.14.0 or newer. An `[agents.worker]` setting in your ccc config now also
+  fixed list), so these variants now need ccc 0.14.0 or newer. An `[agents.worker]` setting in your ccc config now also
   applies to the designer's worker. README: **Requirements**, **Choosing a
   variant**, **Project burndown**, **Tool sets**.
 - **Changed: `todo-triage`'s `site-remover` runs on Sonnet 5.5 instead of

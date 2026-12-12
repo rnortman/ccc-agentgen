@@ -302,8 +302,7 @@ reaches `freeform`'s workers and the `project-burndown*` spike worker. Each
 experiment lands in `experiment-<N>/` in the working dir: the brief, the
 worker's code and its results, the code kept out when the working dir lies
 inside a repository. The worker is unrestricted, with the reach **The
-workers' reach** describes under [Freeform](#freeform); the designer's brief
-is its restraint.
+workers' reach** describes under [Freeform](#freeform).
 
 `review-chain-stack` and `review-chain-stack-auto` ship a stack of PR-sized
 commits instead of one squashed commit. They are `review-chain` and

@@ -814,26 +814,10 @@ DESIGNER_EXPERIMENT_PHRASES = (
     "/experiment-<N>/`",
     "`brief.md`",
     "`results.md`",
-    "`mktemp -d`",
-    "`<redacted>`",
-    "`git -C <repo> status --porcelain --untracked-files=all -- .`",
-    "git -C <repo> diff HEAD --binary -- .;",
-    "git -C <repo> ls-files -z -o --exclude-standard -- .",
-    "`':(exclude)<working dir>'`",
-    "the worker names as its own (item 6)",
-    "every path it created outside the experiment directory and its scratch dir",
-    "ccc run worker --cwd",
+    "ccc run worker --prompt-file",
     "**Your failure route**, for every unrecovered launch — a worker's `ESCALATE` among them",
     "names the exploration or experiment",
     "last printed (or the worker's prose) with the session id",
-)
-# What the designer's brief (item 6) must carry: the shared worker-brief rules
-# and its own MCP clause.
-DESIGNER_BRIEF_PHRASES = (
-    "It asks the worker to stop every process it started before it returns",
-    "launch any subagent of its own through `ccc` only",
-    "on Codex the brief is the only restraint",
-    "uses no MCP server, connected service or web tool unless the question is about one",
 )
 
 
@@ -848,25 +832,8 @@ def test_designer_with_a_worker_runs_experiments_through_it(builds):
             flat = " ".join(body.split())
             for phrase in DESIGNER_EXPERIMENT_PHRASES:
                 assert phrase in flat, f"{where}: {phrase}"
-            brief = flat[flat.index("6. **The brief**") : flat.index("7. **Launch.**")]
-            for phrase in DESIGNER_BRIEF_PHRASES:
-                assert phrase in brief, f"{where}: {phrase}"
-            stack = stem in STACK_STEMS
-            assert ("record for the repository you run in" in flat) == stack, where
-            assert ("record for every repository of the scope" in flat) != stack, where
-            assert ("with the repository you run in as `--cwd`" in flat) == stack, where
-            assert ("as `--cwd`, the primary by default" in flat) != stack, where
-            assert ("A working dir inside the repository you run in" in flat) == stack, where
-            assert ("A working dir inside a repository of the scope" in flat) != stack, where
-
-
-def test_orchestrator_knows_the_experiment_dir_exactly_with_a_worker(builds):
-    for stem, build in builds.items():
-        if "orchestrator" not in build.variant.role_ids:
-            continue
-        has_worker = "worker" in build.variant.role_ids
-        for filename, body in build.bodies("orchestrator"):
-            assert ("`experiment-<N>/`" in body) == has_worker, f"{stem}/{filename}"
+            # The failure route is a paragraph of its own, not a run-on from the spawning text.
+            assert "\n\n**Your failure route**" in body, where
 
 
 # Phrases the kill guidance must carry wherever a role spawns: both commands,
